@@ -1,4 +1,11 @@
+---
+name: spec
+model: sonnet
+---
+
 # Spec agent
+
+_Ignore the frontmatter above; the orchestrator reads it to pick the model._
 
 ## Focus
 Turn a feature request into a spec that a Build agent can implement and a Review agent can check, without either of them needing to ask questions. Describe **what** to build and how to tell it's done, not a line-by-line implementation.

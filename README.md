@@ -40,6 +40,21 @@ request ──► Spec agent ──► spec.md
 - **Review agent** is read-only. It checks the code against the spec and writes a verdict in a fixed format: `Verdict: PASS` or `Verdict: FAIL`. A FAIL must include at least one `blocker`.
 - **Orchestrator** (the main Claude Code session) starts each agent, reads the planner and reviewer outputs, and reports the result. It does not write code, plans or judge the code. If a planner or the Plan Reviewer produces no usable output, the run stops before Build.
 
+## Models
+
+Each role file in `agents/` sets its model in YAML frontmatter, and the orchestrator passes it to the `Agent` call. To change one, edit `model:` in that file.
+
+| Agent | Model | Fallback |
+|---|---|---|
+| Spec | `sonnet` | none |
+| Creative Planner | `fable` | `opus` |
+| Conservative Planner | `sonnet` | none |
+| Plan Reviewer | `opus` | `sonnet` |
+| Build | `sonnet` | none |
+| Review | `sonnet` | none |
+
+Both planners read the code they will change and put code examples in their plans, citing `path:line`. The Creative Planner also lists creative additions (labeled `in-spec` or `optional extra`) and rejected alternatives; the Plan Reviewer decides which extras the Build agent may implement.
+
 ## Install
 
 Clone into your user skills folder:
@@ -64,7 +79,7 @@ Each run creates a folder that keeps a full history:
 code-factory-runs/<YYYYMMDD-HHMMSS>-<slug>/
 ├── request.md        # the request, verbatim
 ├── spec.md           # Spec agent output
-├── status.md         # timestamped log of every stage
+├── status.md         # timestamped log of every stage, with the model used
 ├── plan/
 │   ├── creative.md       # Creative Planner output
 │   ├── conservative.md   # Conservative Planner output

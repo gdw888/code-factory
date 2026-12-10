@@ -16,9 +16,10 @@ Role files (each agent reads its own). `<SKILL_DIR>` is the "Base directory for 
 - `<SKILL_DIR>/agents/review.md`
 
 ## Rules
-- **Every agent is fresh.** Start each Spec, Planner, Plan Reviewer, Build and Review agent with a new `Agent` call (`subagent_type: general-purpose`). Never continue one with SendMessage. Round 2 and 3 builders are new agents too.
+- **Every agent is fresh.** Start each Spec, Planner, Plan Reviewer, Build and Review agent with a new `Agent` call (`subagent_type: general-purpose`, `model` from the role file). Never continue one with SendMessage. Round 2 and 3 builders are new agents too.
 - **Files are the handoff.** Agents communicate only through files in the run folder and the project tree. Pass paths, never summaries. On retry, pass the full review file path; don't paraphrase it.
 - **Max 3 rounds** of Build + Review. Never start a round 4.
+- **Every agent gets its model from its role file.** Before starting an agent, read the `model:` line in the frontmatter of its role file and pass it as the `model` parameter of the `Agent` call. Never omit it. If the call rejects the model, retry once with the file's `fallback_model`; if there is none, stop and report. Never silently run on the session model. Record the model used in `status.md`.
 - Run agents in the foreground. Stages run one after another, with one exception: the two planners start together (see the Plan stage).
 
 ## 1. Set up the run
@@ -33,8 +34,8 @@ Role files (each agent reads its own). `<SKILL_DIR>` is the "Base directory for 
 Request: <one-line summary>
 Started: <ISO timestamp>
 
-| Time | Stage | Round | Result |
-|------|-------|-------|--------|
+| Time | Stage | Round | Model | Result |
+|------|-------|-------|-------|--------|
 ```
 
 Append a row after every stage finishes. Mirror progress in your task list (Spec, Plan, Build/Review round 1, …).
@@ -119,6 +120,7 @@ Read <SKILL_DIR>/agents/build.md and follow it exactly.
 Inputs:
 - Spec: <run>/spec.md
 - Winning plan (follow it; the spec still governs what must be met): <winning-plan>
+- Plan decision (lists the accepted creative additions): <run>/plan/decision.md
 - Project root (write code here): <workspace>
 - Write your build notes to: <run>/build/round-<n>.md
 [n > 1 only:]
