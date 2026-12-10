@@ -41,7 +41,7 @@ Claude Code loads it on next start. You can then invoke it as `/code-factory`, o
 Run it from the project you want the code written into:
 
 ```
-/code-factory 0부터 100까지 숫자를 한 줄씩 출력하는 기능을 추가해 줘
+/code-factory Add a command-line todo manager in Python with add, list, complete, and delete subcommands. Store tasks in a JSON file in the user's home directory, handle a missing or corrupted file gracefully, and include pytest tests for each subcommand.
 ```
 
 Each run creates a folder that keeps a full history:
