@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Stands in for `claude -p`: writes a run folder the way the skill does.
+
+FAKE_MODE: pass (default), retry, fail, bad-plan, crash, hang.
+FAKE_DELAY: seconds to wait between stages.
+"""
+import os
+import sys
+import time
+from datetime import datetime, timezone
+
+mode = os.environ.get("FAKE_MODE", "pass")
+delay = float(os.environ.get("FAKE_DELAY", "0"))
+request = sys.stdin.read().replace("/code-factory ", "", 1)
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+run = os.path.join("code-factory-runs", "%s-fake-run" % datetime.now().strftime("%Y%m%d-%H%M%S%f"))
+os.makedirs(run)
+with open(os.path.join(run, "request.md"), "w") as handle:
+    handle.write(request + "\n")
+
+
+def log(line):
+    with open(os.path.join(run, "status.md"), "a") as handle:
+        handle.write(line + "\n")
+
+
+def row(stage, round_no, result):
+    time.sleep(delay)
+    log("| 00:00 | %s | %s | %s |" % (stage, round_no, result))
+
+
+log("# Code Factory run fake\nStarted: %s\n" % now())
+log("| Time | Stage | Round | Result |\n|------|-------|-------|--------|")
+if mode == "hang":
+    time.sleep(60)
+row("Spec", "–", "spec.md written")
+if mode == "crash":
+    sys.exit(1)
+row("Creative Planner", "–", "plan/creative.md written")
+row("Conservative Planner", "–", "plan/conservative.md written")
+if mode == "bad-plan":
+    row("Plan review", "–", 'FAIL ("malformed plan decision")')
+    sys.exit(0)
+row("Plan review", "–", "Plan review: winner = conservative")
+
+verdicts = {"retry": ["FAIL", "PASS"], "fail": ["FAIL"] * 3}.get(mode, ["PASS"])
+for number, verdict in enumerate(verdicts, 1):
+    row("Build", number, "build/round-%d.md written" % number)
+    row("Review", number, verdict)
+count = len(verdicts)
+log("Finished: %s — %s after %d round%s" % (now(), verdicts[-1], count, "" if count == 1 else "s"))
