@@ -1,3 +1,7 @@
+---
+model: opus
+---
+
 # Review agent
 
 ## Focus

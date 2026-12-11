@@ -15,6 +15,14 @@ Role files (each agent reads its own). `<SKILL_DIR>` is the "Base directory for 
 - `<SKILL_DIR>/agents/build.md`
 - `<SKILL_DIR>/agents/review.md`
 
+## Models
+Before starting any agent, work out the model for each one. The agent's id is its role file name without `.md` (for example `plan-creative`). Use the first of these that applies:
+1. An override for that id on a `Code Factory model overrides:` line in your system prompt, such as `Code Factory model overrides: build=opus, spec=haiku`.
+2. The `model:` value in the front matter at the top of its role file.
+3. Neither: leave `model` unset.
+
+Pass the result as the `model` parameter of every `Agent` call for that role, including retry rounds.
+
 ## Rules
 - **Every agent is fresh.** Start each Spec, Planner, Plan Reviewer, Build and Review agent with a new `Agent` call (`subagent_type: general-purpose`). Never continue one with SendMessage. Round 2 and 3 builders are new agents too.
 - **Files are the handoff.** Agents communicate only through files in the run folder and the project tree. Pass paths, never summaries. On retry, pass the full review file path; don't paraphrase it.
@@ -32,6 +40,7 @@ Role files (each agent reads its own). `<SKILL_DIR>` is the "Base directory for 
 # Code Factory run <run-id>
 Request: <one-line summary>
 Started: <ISO timestamp>
+Models: <id>=<model>, ... (`inherit` where unset)
 
 | Time | Stage | Round | Result |
 |------|-------|-------|--------|

@@ -13,6 +13,9 @@
   button { margin-top: 10px; padding: 8px 18px; font: inherit; border: 0; border-radius: 8px;
            background: var(--accent); color: #fff; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
+  fieldset { margin: 10px 0 0; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  fieldset label { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
+  select { font: inherit; min-width: 12em; }
   ol { display: flex; gap: 8px; list-style: none; padding: 0; margin: 32px 0 12px; }
   li { flex: 1; text-align: center; padding: 8px 0; border: 2px solid var(--line); border-radius: 8px; }
   li.done { border-color: var(--ok); color: var(--ok); }
@@ -27,6 +30,9 @@
 <form id="form">
   <label for="request">Feature request</label>
   <textarea id="request" required placeholder="Describe the feature you want built"></textarea>
+  <fieldset id="models" hidden>
+    <legend>Models</legend>
+  </fieldset>
   <button id="submit">Run</button>
 </form>
 <p id="error" role="alert"></p>
@@ -89,8 +95,44 @@ function showError(text) {
   $("error").textContent = text;
 }
 
+// One picker per agent the server reports, with the agent's default selected.
+function addModelPicker(agent, models) {
+  const select = document.createElement("select");
+  select.dataset.agent = agent.id;
+  // An empty value sends no override.
+  if (!models.includes(agent.model)) select.add(new Option(agent.model || "Session default", ""));
+  for (const model of models) {
+    const isDefault = model === agent.model;
+    select.add(new Option(model, model, isDefault, isDefault));
+  }
+  const label = document.createElement("label");
+  label.append(agent.name, select);
+  $("models").append(label);
+}
+
+async function loadAgents() {
+  try {
+    const response = await fetch("/agents");
+    const body = await response.json();
+    if (!response.ok) {
+      showError(body.error);
+      return;
+    }
+    for (const agent of body.agents) addModelPicker(agent, body.models);
+    $("models").hidden = body.agents.length === 0;
+  } catch {
+    showError(OFFLINE_MESSAGE);
+  }
+}
+
+function selectedModels() {
+  const picked = [...$("models").querySelectorAll("select")].filter((select) => select.value);
+  return Object.fromEntries(picked.map((select) => [select.dataset.agent, select.value]));
+}
+
 function render(run) {
   $("submit").disabled = run.active;
+  $("models").disabled = run.active;
   $("progress").hidden = run.state === "idle";
   if (run.state === "idle") return;
   for (const item of $("stages").children) {
@@ -121,7 +163,7 @@ async function submit(event) {
     const response = await fetch("/runs", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ request: $("request").value }),
+      body: JSON.stringify({ request: $("request").value, models: selectedModels() }),
     });
     const body = await response.json();
     if (response.ok) {
@@ -136,6 +178,7 @@ async function submit(event) {
 }
 
 $("form").addEventListener("submit", submit);
+loadAgents();
 poll();
 setInterval(poll, POLL_MS);
 </script>

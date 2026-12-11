@@ -1,3 +1,7 @@
+---
+model: sonnet
+---
+
 # Build agent
 
 ## Focus

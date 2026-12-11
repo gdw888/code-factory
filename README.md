@@ -77,6 +77,21 @@ code-factory-runs/<YYYYMMDD-HHMMSS>-<slug>/
 
 When the run finishes you get either a **PASS** summary (winning plan, files changed, minor issues, run folder path) or, after round 3 still fails, the unresolved blockers and paths to every round file. If a planner or the Plan Reviewer fails, you get the name of the missing output and the run folder path; Build does not start.
 
+## Models
+
+Each role file in `agents/` declares its default model in front matter:
+
+| Agent | Default |
+|---|---|
+| Spec | `sonnet` |
+| Creative Planner | `opus` |
+| Conservative Planner | `haiku` |
+| Plan Reviewer | `opus` |
+| Build | `sonnet` |
+| Review | `opus` |
+
+Edit the `model:` line to change a default. To change it for one run only, use the web UI.
+
 ## Web UI
 
 A small local page for submitting a request and watching it move through Spec → Plan → Build → Review. It wraps the skill without changing it, and needs only Python 3.8+ and the `claude` command, signed in.
@@ -89,6 +104,7 @@ python3 ~/.claude/skills/code-factory/ui/server.py --workspace /path/to/your/pro
 
 Then open http://127.0.0.1:8765. `--workspace` is the project the code is written into (default: current folder); the skill must be installed for it. Use `--port` to change the port.
 
+- Each agent has a model picker, set to its default. Your choice applies to that run only. The pickers are built from the files in `agents/`; a new file gets one automatically, though the agent only runs once `SKILL.md` has a stage for it.
 - One run at a time. Stopping the server also stops the active run.
 - Progress comes from the run's `status.md`. When the run ends you see the result, rounds, reviews, retries and duration.
 - The UI never commits or pushes. Everything else about the run folder is the same as above.
@@ -102,7 +118,7 @@ Tests: `python3 -m pytest ui/tests`
 ```
 code-factory/
 ├── SKILL.md              # orchestrator instructions: pipeline, plan selection, retry loop, reporting
-├── ui/                   # local web UI (server.py, runner.py, status.py, index.html, tests/)
+├── ui/                   # local web UI (server.py, runner.py, agents.py, status.py, index.html, tests/)
 └── agents/
     ├── spec.md           # Spec agent role
     ├── plan-creative.md  # Creative Planner role

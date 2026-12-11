@@ -1,3 +1,7 @@
+---
+model: sonnet
+---
+
 # Spec agent
 
 ## Focus

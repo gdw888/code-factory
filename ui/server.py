@@ -7,6 +7,7 @@ import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from agents import MODELS
 from runner import RunError, Runner
 
 HOST = "127.0.0.1"
@@ -46,6 +47,8 @@ def make_server(runner, port):
             if self.path == "/":
                 with open(INDEX, "rb") as handle:
                     self._send(200, "text/html; charset=utf-8", handle.read())
+            elif self.path == "/agents":
+                self._send_json(200, {"agents": runner.agents(), "models": MODELS})
             elif self.path == "/status":
                 self._send_json(200, runner.state())
             else:
@@ -61,7 +64,7 @@ def make_server(runner, port):
                 raise Rejected(404, "Not found")
             if self.headers.get_content_type() != "application/json":
                 raise Rejected(415, "Expected JSON")
-            runner.start(self._read_request_text())
+            runner.start(*self._read_run())
             self._send_json(202, runner.state())
 
         def _is_local_host(self):
@@ -72,18 +75,22 @@ def make_server(runner, port):
             origin = self.headers.get("Origin")
             return not origin or origin == f"http://{self.headers['Host']}"
 
-        def _read_request_text(self):
-            """Return the "request" string from the JSON body."""
+        def _read_run(self):
+            """Return the "request" string and "models" object from the JSON body."""
             try:
                 length = int(self.headers.get("Content-Length", ""))
                 if not 0 <= length <= MAX_BODY:
                     raise Rejected(413, "That request is too long.")
-                text = json.loads(self.rfile.read(length).decode("utf-8"))["request"]
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                text = body["request"]
+                models = body.get("models", {})
             except (ValueError, KeyError, TypeError):
                 raise Rejected(400, "Bad request")
-            if not isinstance(text, str):
+            if not isinstance(text, str) or not isinstance(models, dict):
                 raise Rejected(400, "Bad request")
-            return text
+            if not all(isinstance(model, str) for model in models.values()):
+                raise Rejected(400, "Bad request")
+            return text, models
 
         def _send_json(self, code, payload):
             self._send(code, "application/json", json.dumps(payload).encode("utf-8"))
