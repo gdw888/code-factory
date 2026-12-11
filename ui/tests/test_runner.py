@@ -33,30 +33,31 @@ def wait_until_done(runner):
     raise AssertionError("run did not finish")
 
 
+def run_to_end(runner, monkeypatch, mode):
+    """Run the fake CLI in the given mode and return the final state."""
+    monkeypatch.setenv("FAKE_MODE", mode)
+    runner.start("add a thing")
+    return wait_until_done(runner)
+
+
 @pytest.mark.parametrize(
     "mode, expected, rounds",
     [("pass", "passed", 1), ("retry", "passed", 2), ("fail", "failed", 3)],
 )
 def test_finished_runs(runner, monkeypatch, mode, expected, rounds):
-    monkeypatch.setenv("FAKE_MODE", mode)
-    runner.start("add a thing")
-    state = wait_until_done(runner)
+    state = run_to_end(runner, monkeypatch, mode)
     assert state["state"] == expected
     assert state["summary"]["rounds"] == rounds
 
 
 def test_plan_failure(runner, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "bad-plan")
-    runner.start("add a thing")
-    state = wait_until_done(runner)
+    state = run_to_end(runner, monkeypatch, "bad-plan")
     assert (state["state"], state["stage"]) == ("failed", "plan")
     assert state["reason"] == "malformed plan decision"
 
 
 def test_unexpected_exit(runner, monkeypatch):
-    monkeypatch.setenv("FAKE_MODE", "crash")
-    runner.start("add a thing")
-    state = wait_until_done(runner)
+    state = run_to_end(runner, monkeypatch, "crash")
     assert (state["state"], state["stage"]) == ("failed", "plan")
     assert state["reason"] == "Run ended unexpectedly"
 

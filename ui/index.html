@@ -40,62 +40,82 @@
   <p id="message" aria-live="polite"></p>
 </section>
 <script>
-const $ = (id) => document.getElementById(id);
-const NAMES = { spec: "Spec", plan: "Plan", build: "Build", review: "Review" };
-const ORDER = Object.keys(NAMES);
+const STAGE_NAMES = { spec: "Spec", plan: "Plan", build: "Build", review: "Review" };
+const STAGES = Object.keys(STAGE_NAMES);
+const OFFLINE_MESSAGE = "Can't reach the server. Is it still running?";
+const POLL_MS = 2000;
 
-function plural(count, word, words = word + "s") {
+const $ = (id) => document.getElementById(id);
+let offline = false; // true after a failed poll, until one succeeds
+
+function plural(count, word, words = `${word}s`) {
   return `${count} ${count === 1 ? word : words}`;
 }
 
-function describe(run) {
-  const round = run.round ? ` (round ${run.round})` : "";
-  if (run.state === "running") return `Running: ${NAMES[run.stage]}${round}`;
-  const summary = run.summary;
-  if (!summary) return `Failed at ${NAMES[run.stage]}: ${run.reason || "no reason recorded"}`;
+function formatDuration(seconds) {
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function describeSummary(state, summary) {
   const parts = [
-    run.state === "passed" ? "PASS" : "FAIL",
+    state === "passed" ? "PASS" : "FAIL",
     plural(summary.rounds, "round"),
     plural(summary.reviews, "review"),
     plural(summary.retries, "retry", "retries"),
   ];
-  const seconds = summary.duration_seconds;
-  if (seconds !== null) parts.push(`${Math.floor(seconds / 60)}m ${seconds % 60}s`);
+  if (summary.duration_seconds !== null) parts.push(formatDuration(summary.duration_seconds));
   return parts.join(" · ");
+}
+
+function describe(run) {
+  const stage = STAGE_NAMES[run.stage];
+  if (run.state === "running") {
+    const round = run.round ? ` (round ${run.round})` : "";
+    return `Running: ${stage}${round}`;
+  }
+  if (run.summary) return describeSummary(run.state, run.summary);
+  return `Failed at ${stage}: ${run.reason || "no reason recorded"}`;
+}
+
+function stageClass(stage, run) {
+  if (run.state === "passed") return "done";
+  const index = STAGES.indexOf(stage);
+  const current = STAGES.indexOf(run.stage);
+  if (index === current) return run.state === "failed" ? "failed" : "current";
+  return index < current ? "done" : "";
+}
+
+function showError(text) {
+  $("error").textContent = text;
 }
 
 function render(run) {
   $("submit").disabled = run.active;
   $("progress").hidden = run.state === "idle";
   if (run.state === "idle") return;
-  const current = ORDER.indexOf(run.stage);
   for (const item of $("stages").children) {
-    const index = ORDER.indexOf(item.dataset.stage);
-    let style = index < current ? "done" : "";
-    if (run.state === "passed") style = "done";
-    else if (index === current) style = run.state === "failed" ? "failed" : "current";
-    item.className = style;
+    item.className = stageClass(item.dataset.stage, run);
   }
+  // Rewrite only on change, so screen readers don't repeat it on every poll.
   const text = describe(run);
   if ($("message").textContent !== text) $("message").textContent = text;
 }
 
 async function poll() {
   try {
-    render(await (await fetch("/status")).json());
-    if ($("error").dataset.offline) {
-      $("error").textContent = "";
-      delete $("error").dataset.offline;
-    }
+    const response = await fetch("/status");
+    render(await response.json());
+    if (offline) showError("");
+    offline = false;
   } catch {
-    $("error").textContent = "Can't reach the server. Is it still running?";
-    $("error").dataset.offline = "1";
+    showError(OFFLINE_MESSAGE);
+    offline = true;
   }
 }
 
-$("form").addEventListener("submit", async (event) => {
+async function submit(event) {
   event.preventDefault();
-  $("error").textContent = "";
+  showError("");
   $("submit").disabled = true;
   try {
     const response = await fetch("/runs", {
@@ -104,19 +124,20 @@ $("form").addEventListener("submit", async (event) => {
       body: JSON.stringify({ request: $("request").value }),
     });
     const body = await response.json();
-    if (response.ok) render(body);
-    else {
-      $("error").textContent = body.error;
-      $("submit").disabled = false;
+    if (response.ok) {
+      render(body);
+      return;
     }
+    showError(body.error);
   } catch {
-    $("error").textContent = "Can't reach the server. Is it still running?";
-    $("submit").disabled = false;
+    showError(OFFLINE_MESSAGE);
   }
-});
+  $("submit").disabled = false;
+}
 
+$("form").addEventListener("submit", submit);
 poll();
-setInterval(poll, 2000);
+setInterval(poll, POLL_MS);
 </script>
 </body>
 </html>
