@@ -10,6 +10,7 @@ import agents
 import status
 
 RUNS_DIR = "code-factory-runs"
+MAX_DETAILS = 3000  # characters of Claude Code output shown for a failed run
 
 ALLOWED_TOOLS = [
     "Agent",
@@ -101,7 +102,9 @@ class Runner:
             # Check the process before reading the log, so that a run that finishes
             # between the two steps is not reported as ended unexpectedly.
             active = self._active()
+            exit_code = None if active else self._process.returncode
             run = status.parse(self._read_status())
+            output = _read(self.log_path) if self.log_path else ""
 
         outcome = run.pop("outcome")
         if outcome:
@@ -111,6 +114,9 @@ class Runner:
         else:
             run.update(state="failed", reason="Run ended unexpectedly")
         run["active"] = active
+        if run["state"] == "failed":
+            run["exit_code"] = exit_code
+            run["details"] = _tail(output)
         return run
 
     def stop(self):
@@ -225,6 +231,12 @@ def _with_parents(path):
         if parent == folder:
             return
         folder = parent
+
+
+def _tail(text, limit=MAX_DETAILS):
+    """The end of Claude Code's own output, where the underlying error usually is."""
+    text = text.strip()
+    return text if len(text) <= limit else "…" + text[-limit:]
 
 
 def _read(path):

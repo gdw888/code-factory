@@ -65,6 +65,8 @@ def test_unexpected_exit(runner, monkeypatch):
     state = run_to_end(runner, monkeypatch, "crash")
     assert (state["state"], state["stage"]) == ("failed", "plan")
     assert state["reason"] == "Run ended unexpectedly"
+    assert state["exit_code"] == 1
+    assert "API request failed: 529 overloaded" in state["details"]
 
 
 def test_only_one_run_at_a_time(runner, monkeypatch):
