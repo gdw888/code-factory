@@ -1,0 +1,84 @@
+import json
+import threading
+from http.client import HTTPConnection
+
+import pytest
+
+from runner import Busy
+from server import make_server
+
+
+class StubRunner:
+    def __init__(self):
+        self.started = []
+        self.busy = False
+
+    def start(self, text):
+        if self.busy:
+            raise Busy("A run is already in progress.")
+        self.started.append(text)
+
+    def state(self):
+        return {"state": "idle", "active": False}
+
+
+@pytest.fixture
+def app():
+    runner = StubRunner()
+    server = make_server(runner, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield runner, server.server_address[1]
+    server.shutdown()
+    server.server_close()
+
+
+def call(port, method, path, body=None, headers=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.request(method, path, body=body, headers=headers or {})
+    response = connection.getresponse()
+    return response.status, response.read()
+
+
+def submit(port, **headers):
+    headers = dict({"Content-Type": "application/json"}, **headers)
+    return call(port, "POST", "/runs", json.dumps({"request": "add a thing"}), headers)[0]
+
+
+def test_page_and_status(app):
+    _, port = app
+    status, body = call(port, "GET", "/")
+    assert status == 200 and b"Feature request" in body
+    assert call(port, "GET", "/status")[0] == 200
+
+
+def test_submit(app):
+    runner, port = app
+    assert submit(port, Origin="http://127.0.0.1:%d" % port) == 202
+    assert runner.started == ["add a thing"]
+
+
+def test_duplicate_submission(app):
+    runner, port = app
+    runner.busy = True
+    assert submit(port) == 409
+
+
+@pytest.mark.parametrize(
+    "headers, expected",
+    [
+        ({"Origin": "https://evil.example"}, 403),
+        ({"Host": "evil.example"}, 403),
+        ({"Content-Type": "text/plain"}, 415),
+    ],
+)
+def test_cross_site_requests_are_refused(app, headers, expected):
+    runner, port = app
+    assert submit(port, **headers) == expected
+    assert runner.started == []
+
+
+@pytest.mark.parametrize("body", ["not json", "[]", "{}", '{"request": 5}'])
+def test_bad_body(app, body):
+    runner, port = app
+    assert call(port, "POST", "/runs", body, {"Content-Type": "application/json"})[0] == 400
+    assert runner.started == []

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code Factory</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #2563eb; --ok: #15803d; --bad: #dc2626; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
+  h1 { font-size: 1.4rem; }
+  textarea { box-sizing: border-box; width: 100%; min-height: 140px; padding: 10px; font: inherit;
+             border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+  button { margin-top: 10px; padding: 8px 18px; font: inherit; border: 0; border-radius: 8px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  ol { display: flex; gap: 8px; list-style: none; padding: 0; margin: 32px 0 12px; }
+  li { flex: 1; text-align: center; padding: 8px 0; border: 2px solid var(--line); border-radius: 8px; }
+  li.done { border-color: var(--ok); color: var(--ok); }
+  li.current { border-color: var(--accent); background: var(--accent); color: #fff; }
+  li.failed { border-color: var(--bad); background: var(--bad); color: #fff; }
+  #message { font-weight: 600; }
+  #error { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Code Factory</h1>
+<form id="form">
+  <label for="request">Feature request</label>
+  <textarea id="request" required placeholder="Describe the feature you want built"></textarea>
+  <button id="submit">Run</button>
+</form>
+<p id="error" role="alert"></p>
+<section id="progress" hidden>
+  <ol id="stages">
+    <li data-stage="spec">Spec</li>
+    <li data-stage="plan">Plan</li>
+    <li data-stage="build">Build</li>
+    <li data-stage="review">Review</li>
+  </ol>
+  <p id="message" aria-live="polite"></p>
+</section>
+<script>
+const $ = (id) => document.getElementById(id);
+const NAMES = { spec: "Spec", plan: "Plan", build: "Build", review: "Review" };
+const ORDER = Object.keys(NAMES);
+
+function plural(count, word, words = word + "s") {
+  return `${count} ${count === 1 ? word : words}`;
+}
+
+function describe(run) {
+  const round = run.round ? ` (round ${run.round})` : "";
+  if (run.state === "running") return `Running: ${NAMES[run.stage]}${round}`;
+  const summary = run.summary;
+  if (!summary) return `Failed at ${NAMES[run.stage]}: ${run.reason || "no reason recorded"}`;
+  const parts = [
+    run.state === "passed" ? "PASS" : "FAIL",
+    plural(summary.rounds, "round"),
+    plural(summary.reviews, "review"),
+    plural(summary.retries, "retry", "retries"),
+  ];
+  const seconds = summary.duration_seconds;
+  if (seconds !== null) parts.push(`${Math.floor(seconds / 60)}m ${seconds % 60}s`);
+  return parts.join(" · ");
+}
+
+function render(run) {
+  $("submit").disabled = run.active;
+  $("progress").hidden = run.state === "idle";
+  if (run.state === "idle") return;
+  const current = ORDER.indexOf(run.stage);
+  for (const item of $("stages").children) {
+    const index = ORDER.indexOf(item.dataset.stage);
+    let style = index < current ? "done" : "";
+    if (run.state === "passed") style = "done";
+    else if (index === current) style = run.state === "failed" ? "failed" : "current";
+    item.className = style;
+  }
+  const text = describe(run);
+  if ($("message").textContent !== text) $("message").textContent = text;
+}
+
+async function poll() {
+  try {
+    render(await (await fetch("/status")).json());
+    if ($("error").dataset.offline) {
+      $("error").textContent = "";
+      delete $("error").dataset.offline;
+    }
+  } catch {
+    $("error").textContent = "Can't reach the server. Is it still running?";
+    $("error").dataset.offline = "1";
+  }
+}
+
+$("form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("error").textContent = "";
+  $("submit").disabled = true;
+  try {
+    const response = await fetch("/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ request: $("request").value }),
+    });
+    const body = await response.json();
+    if (response.ok) render(body);
+    else {
+      $("error").textContent = body.error;
+      $("submit").disabled = false;
+    }
+  } catch {
+    $("error").textContent = "Can't reach the server. Is it still running?";
+    $("submit").disabled = false;
+  }
+});
+
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

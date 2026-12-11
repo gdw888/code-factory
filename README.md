@@ -77,11 +77,32 @@ code-factory-runs/<YYYYMMDD-HHMMSS>-<slug>/
 
 When the run finishes you get either a **PASS** summary (winning plan, files changed, minor issues, run folder path) or, after round 3 still fails, the unresolved blockers and paths to every round file. If a planner or the Plan Reviewer fails, you get the name of the missing output and the run folder path; Build does not start.
 
+## Web UI
+
+A small local page for submitting a request and watching it move through Spec → Plan → Build → Review. It wraps the skill without changing it, and needs only Python 3.8+ and the `claude` command, signed in.
+
+Start it when you need it, and stop it with Ctrl+C:
+
+```bash
+python3 ~/.claude/skills/code-factory/ui/server.py --workspace /path/to/your/project
+```
+
+Then open http://127.0.0.1:8765. `--workspace` is the project the code is written into (default: current folder); the skill must be installed for it. Use `--port` to change the port.
+
+- One run at a time. Stopping the server also stops the active run.
+- Progress comes from the run's `status.md`. When the run ends you see the result, rounds, reviews, retries and duration.
+- The UI never commits or pushes. Everything else about the run folder is the same as above.
+
+**Permissions.** There is no one to answer prompts, so Claude Code runs with file edits auto-accepted and only `python`, `python3`, `pytest`, `mkdir`, `ls` and `date` pre-approved as shell commands. `git commit`, `git push`, `gh` and edits to the skill folder are blocked. A project that needs other commands (such as `npm test`) may fail; add them to `ALLOWED_TOOLS` in `ui/runner.py`. This is not a sandbox: Python code can do anything your user account can. Your own Claude Code settings still apply on top.
+
+Tests: `python3 -m pytest ui/tests`
+
 ## Files
 
 ```
 code-factory/
 ├── SKILL.md              # orchestrator instructions: pipeline, plan selection, retry loop, reporting
+├── ui/                   # local web UI (server.py, runner.py, status.py, index.html, tests/)
 └── agents/
     ├── spec.md           # Spec agent role
     ├── plan-creative.md  # Creative Planner role
