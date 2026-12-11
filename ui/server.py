@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local web UI for code-factory. Start it when needed; stop it with Ctrl+C."""
 import argparse
+import html
 import json
 import os
 import signal
@@ -21,6 +22,16 @@ class Rejected(Exception):
     def __init__(self, http_status, message):
         super().__init__(message)
         self.http_status = http_status
+
+
+def render_index(workspace):
+    """Return the page with the active workspace filled into its header."""
+    with open(INDEX, encoding="utf-8") as handle:
+        page = handle.read()
+    name = os.path.basename(workspace.rstrip(os.sep)) or workspace
+    page = page.replace("{{WORKSPACE_NAME}}", html.escape(name))
+    page = page.replace("{{WORKSPACE_PATH}}", html.escape(workspace))
+    return page.encode("utf-8")
 
 
 def make_server(runner, port):
@@ -45,8 +56,7 @@ def make_server(runner, port):
             if not self._is_local_host():
                 raise Rejected(403, "Forbidden")
             if self.path == "/":
-                with open(INDEX, "rb") as handle:
-                    self._send(200, "text/html; charset=utf-8", handle.read())
+                self._send(200, "text/html; charset=utf-8", render_index(runner.workspace))
             elif self.path == "/agents":
                 options = {"models": MODELS, "default": UI_DEFAULT_MODEL}
                 self._send_json(200, {"agents": runner.agents(), **options})

@@ -13,6 +13,7 @@ class StubRunner:
         self.started = []
         self.models = None
         self.busy = False
+        self.workspace = "/work/<my project>"
 
     def agents(self):
         return [{"id": "build", "name": "Build", "model": "sonnet"}]
@@ -114,3 +115,11 @@ def test_bad_body(app, body):
     runner, port = app
     assert submit(port, body) == 400
     assert runner.started == []
+
+
+def test_page_shows_workspace(app):
+    _, port = app
+    _, body = call(port, "GET", "/")
+    assert b"{{WORKSPACE" not in body
+    assert b"/work/&lt;my project&gt;" in body  # full path, escaped
+    assert b'class="ws-name">&lt;my project&gt;<' in body  # folder name
