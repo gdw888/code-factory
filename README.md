@@ -90,7 +90,7 @@ Each role file in `agents/` declares its default model in front matter:
 | Build | `sonnet` |
 | Review | `opus` |
 
-Edit the `model:` line to change a default. To change it for one run only, use the web UI.
+These defaults apply when you run the skill from Claude Code; edit the `model:` line to change one. The web UI doesn't use them: it sends its own choice for every agent.
 
 ## Web UI
 
@@ -104,7 +104,7 @@ python3 ~/.claude/skills/code-factory/ui/server.py --workspace /path/to/your/pro
 
 Then open http://127.0.0.1:8765. `--workspace` is the project the code is written into (default: current folder); the skill must be installed for it. Use `--port` to change the port.
 
-- Each agent has a model picker, set to its default. Your choice applies to that run only. The pickers are built from the files in `agents/`; a new file gets one automatically, though the agent only runs once `SKILL.md` has a stage for it.
+- Each agent has a model picker, set to `haiku`. Every run sends a model for every agent, and a run missing one is refused. Your choice applies to that run only. The pickers are built from the files in `agents/`; a new file gets one automatically, though the agent only runs once `SKILL.md` has a stage for it.
 - One run at a time. Stopping the server also stops the active run.
 - Progress comes from the run's `status.md`. When the run ends you see the result, rounds, reviews, retries and duration.
 - The UI never commits or pushes. Everything else about the run folder is the same as above.

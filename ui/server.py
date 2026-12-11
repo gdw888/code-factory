@@ -7,7 +7,7 @@ import signal
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from agents import MODELS
+from agents import MODELS, UI_DEFAULT_MODEL
 from runner import RunError, Runner
 
 HOST = "127.0.0.1"
@@ -48,7 +48,8 @@ def make_server(runner, port):
                 with open(INDEX, "rb") as handle:
                     self._send(200, "text/html; charset=utf-8", handle.read())
             elif self.path == "/agents":
-                self._send_json(200, {"agents": runner.agents(), "models": MODELS})
+                options = {"models": MODELS, "default": UI_DEFAULT_MODEL}
+                self._send_json(200, {"agents": runner.agents(), **options})
             elif self.path == "/status":
                 self._send_json(200, runner.state())
             else:

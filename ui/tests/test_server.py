@@ -70,6 +70,7 @@ def test_agents(app):
     assert status == 200
     assert payload["agents"][0]["id"] == "build"
     assert payload["models"] == ["opus", "sonnet", "haiku"]
+    assert payload["default"] == "haiku"
 
 
 def test_submit_with_models(app):
