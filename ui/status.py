@@ -6,14 +6,22 @@ which means the stage in progress is the one *after* the last row.
 """
 import re
 from datetime import datetime
+from typing import NamedTuple, Optional
 
 MAX_ROUNDS = 3
+ROUND_STAGES = ("build", "review")
 
 _WINNER = re.compile(r"winner\s*[=:]\s*\**\s*(creative|conservative)", re.I)
 _FINISHED = re.compile(r"^\s*\|?\s*Finished:\s*(\S+)(.*)$", re.M)
 _STARTED = re.compile(r"^Started:\s*(\S+)", re.M)
 _FAIL = re.compile(r"\bFAIL(?:ED)?\b")
 _PASS = re.compile(r"\bPASS(?:ED)?\b")
+
+
+class Row(NamedTuple):
+    stage: str
+    round: Optional[int]  # set only for Build and Review
+    result: str
 
 
 def parse(text):
@@ -26,115 +34,122 @@ def parse(text):
     finished = _FINISHED.search(text)
     # Anything after the Finished line (such as manual notes) is not part of the run.
     body = text[: finished.start()] if finished else text
-    rows = _rows(body)
-    stage, round_no = _current_stage(rows, bool(_WINNER.search(body)))
-    result = {"stage": stage, "round": round_no, "outcome": None, "reason": None, "summary": None}
+    rows = _parse_rows(body)
+    round_rows = [row for row in rows if row.stage in ROUND_STAGES]
 
-    reached_build = any(kind in ("build", "review") for kind, _, _ in rows)
-    if not reached_build:
-        for kind, _, cell in rows:
-            if _FAIL.search(cell):
-                result.update(stage=kind, round=None, outcome="FAIL", reason=_reason(cell))
-                return result
+    # A failure before Build ends the run, with or without a Finished line.
+    if not round_rows:
+        for row in rows:
+            if _FAIL.search(row.result):
+                return _report(row.stage, outcome="FAIL", reason=_failure_reason(row.result))
 
+    stage, round_no = _current_stage(rows, has_winner=bool(_WINNER.search(body)))
     if not finished:
-        return result
+        return _report(stage, round_no)
 
-    tail = finished.group(2)
-    result["outcome"] = "PASS" if _PASS.search(tail) and not _FAIL.search(tail) else "FAIL"
-    if not reached_build:
-        return result
+    finished_at, verdict = finished.groups()
+    passed = _PASS.search(verdict) and not _FAIL.search(verdict)
+    outcome = "PASS" if passed else "FAIL"
+    if not round_rows:
+        return _report(stage, round_no, outcome)
 
-    last_kind, last_round, _ = [r for r in rows if r[0] in ("build", "review")][-1]
-    rounds = max(r for kind, r, _ in rows if kind in ("build", "review"))
-    result.update(stage=last_kind, round=last_round)
-    result["summary"] = {
-        "rounds": rounds,
-        "reviews": sum(1 for kind, _, _ in rows if kind == "review"),
-        "retries": rounds - 1,
-        "duration_seconds": _duration(body, finished.group(1)),
-    }
-    return result
+    last = round_rows[-1]
+    summary = _summarize(round_rows, _duration(body, finished_at))
+    return _report(last.stage, last.round, outcome, summary=summary)
 
 
-def _rows(text):
-    """Return (kind, round, result_cell) for each recognised table row."""
+def _report(stage, round_no=None, outcome=None, reason=None, summary=None):
+    return {"stage": stage, "round": round_no, "outcome": outcome, "reason": reason, "summary": summary}
+
+
+def _parse_rows(text):
+    """Return a Row for each recognised table row."""
     rows = []
     columns = None
-    last_round = 1
+    round_no = 1  # a row without a round number belongs to the last one seen
     for line in text.splitlines():
         line = line.strip()
         if not line.startswith("|"):
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        lowered = [c.lower() for c in cells]
-        if "stage" in lowered and "result" in lowered:
-            columns = {name: i for i, name in enumerate(lowered)}
+        cells = [cell.strip() for cell in line.strip("|").split("|")]
+        names = [cell.lower() for cell in cells]
+        if "stage" in names and "result" in names:
+            columns = {name: index for index, name in enumerate(names)}
             continue
         if columns is None or len(cells) <= max(columns["stage"], columns["result"]):
             continue
-        kind = _kind(cells[columns["stage"]])
-        if kind is None:
+
+        stage_cell = cells[columns["stage"]]
+        stage = _stage_name(stage_cell)
+        if stage is None:
             continue
+        result = cells[columns["result"]]
+        if stage not in ROUND_STAGES:
+            rows.append(Row(stage, None, result))
+            continue
+
         round_cell = cells[columns["round"]] if "round" in columns else ""
-        number = re.search(r"\d+", round_cell) or re.search(r"round\s*(\d+)", cells[columns["stage"]], re.I)
-        if kind in ("build", "review"):
-            if number:
-                last_round = int(number.group(number.lastindex or 0))
-            rows.append((kind, last_round, cells[columns["result"]]))
-        else:
-            rows.append((kind, None, cells[columns["result"]]))
+        number = re.search(r"(\d+)", round_cell) or re.search(r"round\s*(\d+)", stage_cell, re.I)
+        if number:
+            round_no = int(number.group(1))
+        rows.append(Row(stage, round_no, result))
     return rows
 
 
-def _kind(stage_cell):
-    name = stage_cell.lower().strip("* ")
+def _stage_name(cell):
+    name = cell.lower().strip("* ")
     if name.startswith("spec"):
         return "spec"
     # Checked before "review" so that "Plan review" counts as Plan.
-    if "plan" in name or "creative" in name or "conservative" in name:
+    if any(word in name for word in ("plan", "creative", "conservative")):
         return "plan"
-    if name.startswith("build"):
-        return "build"
-    if name.startswith("review"):
-        return "review"
+    for stage in ROUND_STAGES:
+        if name.startswith(stage):
+            return stage
     return None
 
 
 def _current_stage(rows, has_winner):
+    """Return (stage, round) for the work that follows the last row."""
     if not rows:
         return "spec", None
-    kind, round_no, cell = rows[-1]
-    if kind in ("spec", "plan"):
-        if has_winner:
-            return "build", 1
-        return "plan", None
-    if kind == "build":
-        # A build that produced no notes is recorded as FAIL and skips its review.
-        if _FAIL.search(cell) and round_no < MAX_ROUNDS:
-            return "build", round_no + 1
-        return "review", round_no
-    if _FAIL.search(cell) and round_no < MAX_ROUNDS:
-        return "build", round_no + 1
-    return "review", round_no
+    last = rows[-1]
+    if last.stage not in ROUND_STAGES:
+        return ("build", 1) if has_winner else ("plan", None)
+    # A failed review starts the next round. So does a failed build: it produced
+    # no notes, so its review is skipped.
+    if _FAIL.search(last.result) and last.round < MAX_ROUNDS:
+        return "build", last.round + 1
+    return "review", last.round
 
 
-def _reason(cell):
-    text = _FAIL.sub("", cell, count=1).strip(" -—–:()\"'`")
+def _summarize(round_rows, duration_seconds):
+    rounds = max(row.round for row in round_rows)
+    return {
+        "rounds": rounds,
+        "reviews": sum(row.stage == "review" for row in round_rows),
+        "retries": rounds - 1,
+        "duration_seconds": duration_seconds,
+    }
+
+
+def _failure_reason(result):
+    reason = _FAIL.sub("", result, count=1).strip(" -—–:()\"'`")
     # The UI never shows paths, so keep only the file name.
-    text = re.sub(r"\S*/(\S+)", r"\1", text)
-    return text or None
+    reason = re.sub(r"\S*/(\S+)", r"\1", reason)
+    return reason or None
 
 
 def _duration(text, finished_at):
+    """Return whole seconds from the Started line to finished_at, if both are usable."""
     started = _STARTED.search(text)
     if not started:
         return None
     try:
-        begin, end = (_timestamp(v) for v in (started.group(1), finished_at))
-        seconds = int((end - begin).total_seconds())
+        elapsed = _timestamp(finished_at) - _timestamp(started.group(1))
     except (ValueError, TypeError):
         return None
+    seconds = int(elapsed.total_seconds())
     return seconds if seconds >= 0 else None
 
 

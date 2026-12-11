@@ -29,6 +29,10 @@ def review(n, verdict):
 PLANNED = SPEC + PLANNERS + DECIDED
 
 
+def finished(time, verdict):
+    return "Finished: 2026-12-10T%sZ — %s\n" % (time, verdict)
+
+
 @pytest.mark.parametrize(
     "rows, stage, round_no",
     [
@@ -55,7 +59,7 @@ def test_winner_recorded_outside_the_table():
 
 def test_passed_run():
     text = HEADER + PLANNED + build(1) + review(1, "PASS")
-    result = parse(text + "Finished: 2026-12-10T18:15:23Z — PASS after 1 round\n")
+    result = parse(text + finished("18:15:23", "PASS after 1 round"))
     assert result["outcome"] == "PASS"
     assert result["summary"] == {"rounds": 1, "reviews": 1, "retries": 0, "duration_seconds": 139}
 
@@ -63,14 +67,13 @@ def test_passed_run():
 def test_failed_after_three_rounds_ignores_later_manual_rows():
     rows = "".join(build(n) + review(n, "FAIL") for n in (1, 2, 3))
     text = HEADER + SPEC + rows
-    text += "Finished: 2026-12-10T18:19:02Z — FAIL after 3 rounds (stopped)\n"
+    text += finished("18:19:02", "FAIL after 3 rounds (stopped)")
     text += "| 13:26 | Manual fix | – | R17 removed; 69 tests pass |\n"
     result = parse(text)
     assert result["outcome"] == "FAIL"
     assert (result["stage"], result["round"]) == ("review", 3)
-    assert result["summary"]["rounds"] == 3
-    assert result["summary"]["reviews"] == 3
-    assert result["summary"]["retries"] == 2
+    summary = result["summary"]
+    assert (summary["rounds"], summary["reviews"], summary["retries"]) == (3, 3, 2)
 
 
 def test_malformed_plan_decision():

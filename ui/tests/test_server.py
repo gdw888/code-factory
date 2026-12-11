@@ -39,9 +39,10 @@ def call(port, method, path, body=None, headers=None):
     return response.status, response.read()
 
 
-def submit(port, **headers):
-    headers = dict({"Content-Type": "application/json"}, **headers)
-    return call(port, "POST", "/runs", json.dumps({"request": "add a thing"}), headers)[0]
+def submit(port, body=json.dumps({"request": "add a thing"}), **headers):
+    """POST a run and return the HTTP status."""
+    headers = {"Content-Type": "application/json", **headers}
+    return call(port, "POST", "/runs", body, headers)[0]
 
 
 def test_page_and_status(app):
@@ -80,5 +81,5 @@ def test_cross_site_requests_are_refused(app, headers, expected):
 @pytest.mark.parametrize("body", ["not json", "[]", "{}", '{"request": 5}'])
 def test_bad_body(app, body):
     runner, port = app
-    assert call(port, "POST", "/runs", body, {"Content-Type": "application/json"})[0] == 400
+    assert submit(port, body) == 400
     assert runner.started == []

@@ -30,24 +30,18 @@ BLOCKED_TOOLS = ["Bash(git commit *)", "Bash(git push *)", "Bash(gh *)"]
 class RunError(Exception):
     """A run could not be started. The message is shown in the UI."""
 
+    http_status = 400
+
 
 class Busy(RunError):
-    pass
+    """Another run is still going."""
+
+    http_status = 409
 
 
 def find_skill_dir(workspace, home=None):
     """Look where Claude Code does: the project, its parents, then the user folder."""
-    home = home or os.path.expanduser("~")
-    folders = []
-    folder = os.path.abspath(workspace)
-    while True:
-        folders.append(folder)
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            break
-        folder = parent
-    folders.append(home)
-    for folder in folders:
+    for folder in [*_with_parents(workspace), home or os.path.expanduser("~")]:
         candidate = os.path.join(folder, ".claude", "skills", "code-factory")
         if os.path.isfile(os.path.join(candidate, "SKILL.md")):
             return candidate
@@ -69,6 +63,7 @@ class Runner:
         self._run_dir = None
 
     def start(self, request):
+        """Start a run, or raise RunError saying why it can't be started."""
         request = request.strip()
         if not request:
             raise RunError("Type a feature request first.")
@@ -82,26 +77,12 @@ class Runner:
             if not skill_dir:
                 raise RunError("The code-factory skill is not installed for this workspace.")
 
-            previous = self._list_runs()
-            log = tempfile.NamedTemporaryFile(prefix="code-factory-ui-", suffix=".log", delete=False)
-            # The prompt goes in as a file on stdin so its content is never read as a CLI flag.
-            with log, tempfile.TemporaryFile() as prompt:
-                prompt.write(("/code-factory " + request).encode("utf-8"))
-                prompt.seek(0)
-                try:
-                    self._process = subprocess.Popen(
-                        self._command(claude, skill_dir),
-                        cwd=self.workspace,
-                        stdin=prompt,
-                        stdout=log,
-                        stderr=subprocess.STDOUT,
-                        start_new_session=True,
-                    )
-                except OSError as error:
-                    raise RunError("Could not start Claude Code: %s" % error.strerror)
-            self.log_path = log.name
+            previous_runs = self._list_runs()
+            self._process, self.log_path = self._launch(
+                _command(claude, skill_dir), "/code-factory " + request
+            )
             self._request = request
-            self._previous_runs = previous
+            self._previous_runs = previous_runs
             self._run_dir = None
 
     def state(self):
@@ -113,16 +94,14 @@ class Runner:
             # between the two steps is not reported as ended unexpectedly.
             active = self._active()
             run = status.parse(self._read_status())
-        if run["outcome"] == "PASS":
-            run["state"] = "passed"
-        elif run["outcome"] == "FAIL":
-            run["state"] = "failed"
+
+        outcome = run.pop("outcome")
+        if outcome:
+            run["state"] = "passed" if outcome == "PASS" else "failed"
         elif active:
             run["state"] = "running"
         else:
-            run["state"] = "failed"
-            run["reason"] = "Run ended unexpectedly"
-        del run["outcome"]
+            run.update(state="failed", reason="Run ended unexpectedly")
         run["active"] = active
         return run
 
@@ -139,16 +118,25 @@ class Runner:
             except subprocess.TimeoutExpired:
                 os.killpg(self._process.pid, signal.SIGKILL)
 
-    def _command(self, claude, skill_dir):
-        real_skill_dir = os.path.realpath(skill_dir)
-        # A leading "//" marks an absolute path in Claude Code permission rules.
-        protect = ["Edit(/%s/**)" % path for path in sorted({skill_dir, real_skill_dir})]
-        return (
-            [claude, "-p", "--permission-mode", "acceptEdits"]
-            + ["--allowedTools"] + ALLOWED_TOOLS
-            + ["--disallowedTools"] + BLOCKED_TOOLS + protect
-            + ["--add-dir", real_skill_dir]
-        )
+    def _launch(self, command, prompt):
+        """Start the command in the workspace and return (process, log path)."""
+        log = tempfile.NamedTemporaryFile(prefix="code-factory-ui-", suffix=".log", delete=False)
+        # The prompt goes in as a file on stdin so its content is never read as a CLI flag.
+        with log, tempfile.TemporaryFile() as stdin:
+            stdin.write(prompt.encode("utf-8"))
+            stdin.seek(0)
+            try:
+                process = subprocess.Popen(
+                    command,
+                    cwd=self.workspace,
+                    stdin=stdin,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+            except OSError as error:
+                raise RunError(f"Could not start Claude Code: {error.strerror}")
+        return process, log.name
 
     def _active(self):
         return self._process is not None and self._process.poll() is None
@@ -161,9 +149,9 @@ class Runner:
 
     def _find_run_dir(self):
         """The skill picks the run id, so look for the new folder holding our request."""
-        new = sorted(self._list_runs() - self._previous_runs)
-        paths = [os.path.join(self.workspace, RUNS_DIR, name) for name in new]
-        paths = [p for p in paths if os.path.isdir(p)]
+        new_runs = sorted(self._list_runs() - self._previous_runs)
+        paths = [os.path.join(self.workspace, RUNS_DIR, name) for name in new_runs]
+        paths = [path for path in paths if os.path.isdir(path)]
         wanted = self._request.split()
         for path in paths:
             if _read(os.path.join(path, "request.md")).split()[-len(wanted):] == wanted:
@@ -174,14 +162,39 @@ class Runner:
         return None
 
     def _read_status(self):
-        if self._run_dir is None:
-            self._run_dir = self._find_run_dir()
+        self._run_dir = self._run_dir or self._find_run_dir()
         if self._run_dir is None:
             return ""
         return _read(os.path.join(self._run_dir, "status.md"))
 
 
+def _command(claude, skill_dir):
+    """Build the Claude Code command line, with the skill folder protected from edits."""
+    real_skill_dir = os.path.realpath(skill_dir)
+    # A leading "//" marks an absolute path in Claude Code permission rules.
+    protected = [f"Edit(/{path}/**)" for path in sorted({skill_dir, real_skill_dir})]
+    return [
+        claude, "-p",
+        "--permission-mode", "acceptEdits",
+        "--allowedTools", *ALLOWED_TOOLS,
+        "--disallowedTools", *BLOCKED_TOOLS, *protected,
+        "--add-dir", real_skill_dir,
+    ]
+
+
+def _with_parents(path):
+    """Yield the absolute path, then each parent up to the root."""
+    folder = os.path.abspath(path)
+    while True:
+        yield folder
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return
+        folder = parent
+
+
 def _read(path):
+    """Return the file's text, or "" if it doesn't exist yet."""
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
