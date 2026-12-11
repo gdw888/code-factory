@@ -60,6 +60,10 @@
   li.done::after, li.current::after, li.failed::after { background: var(--ok); }
   li.current { color: var(--accent); }
   li.current::before { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+  #details { margin-top: 8px; }
+  #details pre { max-height: 240px; overflow: auto; padding: 10px; white-space: pre-wrap;
+                 overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line);
+                 border-radius: 8px; font: .8rem ui-monospace, SFMono-Regular, Menlo, monospace; }
   li.failed { color: var(--bad); }
   li.failed::before { content: "!"; border-color: var(--bad); background: var(--bad); color: var(--card); }
   #message { margin: 0; font-weight: 600; }
@@ -95,6 +99,10 @@
     <li data-stage="review">Review</li>
   </ol>
   <p id="message" aria-live="polite"></p>
+  <details id="details" hidden>
+    <summary>Error details</summary>
+    <pre id="details-text"></pre>
+  </details>
 </section>
 </main>
 <script>
@@ -132,7 +140,8 @@ function describe(run) {
     return `Running: ${stage}${round}`;
   }
   if (run.summary) return describeSummary(run.state, run.summary);
-  return `Failed at ${stage}: ${run.reason || "no reason recorded"}`;
+  const code = run.exit_code ? ` (exit code ${run.exit_code})` : "";
+  return `Failed at ${stage}: ${run.reason || "no reason recorded"}${code}`;
 }
 
 function stageClass(stage, run) {
@@ -191,6 +200,10 @@ function render(run) {
   // Rewrite only on change, so screen readers don't repeat it on every poll.
   const text = describe(run);
   if ($("message").textContent !== text) $("message").textContent = text;
+  // Show what Claude Code actually printed, so a failure can be acted on.
+  const details = run.state === "failed" ? run.details || "" : "";
+  $("details").hidden = !details;
+  if ($("details-text").textContent !== details) $("details-text").textContent = details;
 }
 
 async function poll() {

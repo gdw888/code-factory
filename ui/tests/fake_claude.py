@@ -40,6 +40,7 @@ if mode == "hang":
     time.sleep(60)
 row("Spec", "–", "spec.md written")
 if mode == "crash":
+    print("Error: API request failed: 529 overloaded", file=sys.stderr)
     sys.exit(1)
 row("Creative Planner", "–", "plan/creative.md written")
 row("Conservative Planner", "–", "plan/conservative.md written")
