@@ -5,30 +5,81 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Code Factory</title>
 <style>
-  :root { color-scheme: light dark; --line: #8886; --accent: #2563eb; --ok: #15803d; --bad: #dc2626; }
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 20px; }
-  h1 { font-size: 1.4rem; }
-  textarea { box-sizing: border-box; width: 100%; min-height: 140px; padding: 10px; font: inherit;
-             border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
-  button { margin-top: 10px; padding: 8px 18px; font: inherit; border: 0; border-radius: 8px;
-           background: var(--accent); color: #fff; cursor: pointer; }
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --card: #ffffff; --text: #111827; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #4f46e5; --accent-text: #ffffff; --ok: #15803d; --bad: #dc2626;
+    --shadow: 0 1px 2px #0000000d, 0 4px 16px #00000010;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #181b22; --text: #e5e7eb; --muted: #9ca3af; --line: #2a2f3a;
+      --accent: #818cf8; --accent-text: #0f1115; --ok: #4ade80; --bad: #f87171;
+      --shadow: 0 1px 2px #0006, 0 4px 16px #0005;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; flex-direction: column; gap: 4px; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 1.5rem; letter-spacing: -.01em; }
+  .workspace { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
+               padding: 10px 14px; margin-top: 12px; background: var(--card);
+               border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .ws-label { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .ws-name { font-weight: 700; font-size: 1.1rem; }
+  .ws-path { font: .85rem ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted);
+             overflow-wrap: anywhere; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+          padding: 20px; box-shadow: var(--shadow); margin-bottom: 20px; }
+  label.field { display: block; font-weight: 600; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 140px; padding: 12px; font: inherit; color: inherit;
+             background: var(--bg); border: 1px solid var(--line); border-radius: 10px; resize: vertical; }
+  textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { margin-top: 14px; padding: 10px 22px; font: inherit; font-weight: 600; border: 0;
+           border-radius: 10px; background: var(--accent); color: var(--accent-text); cursor: pointer; }
+  button:hover:not(:disabled) { filter: brightness(1.08); }
   button:disabled { opacity: .5; cursor: default; }
-  fieldset { margin: 10px 0 0; padding: 8px 12px 12px; border: 1px solid var(--line); border-radius: 8px; }
-  fieldset label { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; }
-  select { font: inherit; min-width: 12em; }
-  ol { display: flex; gap: 8px; list-style: none; padding: 0; margin: 32px 0 12px; }
-  li { flex: 1; text-align: center; padding: 8px 0; border: 2px solid var(--line); border-radius: 8px; }
-  li.done { border-color: var(--ok); color: var(--ok); }
-  li.current { border-color: var(--accent); background: var(--accent); color: #fff; }
-  li.failed { border-color: var(--bad); background: var(--bad); color: #fff; }
-  #message { font-weight: 600; }
-  #error { color: var(--bad); }
+  fieldset { margin: 14px 0 0; padding: 8px 14px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  legend { padding: 0 6px; color: var(--muted); font-size: .85rem; }
+  fieldset label { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  select { font: inherit; min-width: 12em; padding: 4px 8px; color: inherit; background: var(--bg);
+           border: 1px solid var(--line); border-radius: 8px; }
+  ol { display: flex; list-style: none; padding: 0; margin: 0 0 16px; counter-reset: step; }
+  li { flex: 1; position: relative; text-align: center; padding-top: 38px; color: var(--muted);
+       font-size: .9rem; font-weight: 600; counter-increment: step; }
+  li::before { content: counter(step); position: absolute; top: 0; left: 50%; translate: -50% 0;
+               width: 28px; height: 28px; line-height: 24px; border-radius: 50%;
+               border: 2px solid var(--line); background: var(--card); z-index: 1; }
+  li::after { content: ""; position: absolute; top: 13px; left: calc(-50% + 14px);
+              right: calc(50% + 14px); height: 2px; background: var(--line); }
+  li:first-child::after { display: none; }
+  li.done { color: var(--ok); }
+  li.done::before { content: "\2713"; border-color: var(--ok); background: var(--ok); color: var(--card); }
+  li.done::after, li.current::after, li.failed::after { background: var(--ok); }
+  li.current { color: var(--accent); }
+  li.current::before { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+  li.failed { color: var(--bad); }
+  li.failed::before { content: "!"; border-color: var(--bad); background: var(--bad); color: var(--card); }
+  #message { margin: 0; font-weight: 600; }
+  #error { margin: 0 0 16px; color: var(--bad); }
+  #error:empty { display: none; }
+  @media (prefers-reduced-motion: no-preference) { li::before, li::after { transition: background .2s, border-color .2s; } }
 </style>
 </head>
 <body>
-<h1>Code Factory</h1>
-<form id="form">
-  <label for="request">Feature request</label>
+<main>
+<header>
+  <h1>Code Factory</h1>
+  <div class="workspace" id="workspace" title="Active workspace: runs read and write files here">
+    <span class="ws-label">Workspace</span>
+    <span class="ws-name">{{WORKSPACE_NAME}}</span>
+    <span class="ws-path">{{WORKSPACE_PATH}}</span>
+  </div>
+</header>
+<form id="form" class="card">
+  <label class="field" for="request">Feature request</label>
   <textarea id="request" required placeholder="Describe the feature you want built"></textarea>
   <fieldset id="models" hidden>
     <legend>Models</legend>
@@ -36,7 +87,7 @@
   <button id="submit">Run</button>
 </form>
 <p id="error" role="alert"></p>
-<section id="progress" hidden>
+<section id="progress" class="card" hidden>
   <ol id="stages">
     <li data-stage="spec">Spec</li>
     <li data-stage="plan">Plan</li>
@@ -45,6 +96,7 @@
   </ol>
   <p id="message" aria-live="polite"></p>
 </section>
+</main>
 <script>
 const STAGE_NAMES = { spec: "Spec", plan: "Plan", build: "Build", review: "Review" };
 const STAGES = Object.keys(STAGE_NAMES);
