@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from runner import Busy, RunError, Runner, find_skill_dir
+from runner import Busy, RunError, Runner, _command, find_skill_dir
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")
 
@@ -13,6 +13,8 @@ def workspace(tmp_path):
     skill = tmp_path / "project" / ".claude" / "skills" / "code-factory"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("fake")
+    (skill / "agents").mkdir()
+    (skill / "agents" / "build.md").write_text("---\nmodel: sonnet\n---\n# Build agent\n")
     return tmp_path / "project"
 
 
@@ -86,6 +88,34 @@ def test_request_text_is_passed_through_verbatim(runner, workspace, request_text
     assert wait_until_done(runner)["state"] == "passed"
     (run,) = (workspace / "code-factory-runs").iterdir()
     assert (run / "request.md").read_text() == request_text + "\n"
+
+
+def test_overrides_are_added_to_the_command():
+    command = _command("claude", "/skill", {"spec": "haiku", "build": "opus"})
+    assert command[-2:] == [
+        "--append-system-prompt",
+        "Code Factory model overrides: build=opus, spec=haiku",
+    ]
+
+
+def test_no_overrides_leaves_the_system_prompt_alone():
+    assert "--append-system-prompt" not in _command("claude", "/skill", {})
+
+
+def test_run_with_an_override(runner):
+    runner.start("add a thing", {"build": "opus"})
+    assert wait_until_done(runner)["state"] == "passed"
+
+
+@pytest.mark.parametrize("models", [{"nobody": "opus"}, {"build": "gpt"}])
+def test_unknown_agent_or_model_is_refused(runner, models):
+    with pytest.raises(RunError, match="Unknown"):
+        runner.start("add a thing", models)
+    assert runner.state()["state"] == "idle"
+
+
+def test_agents_come_from_the_installed_skill(runner):
+    assert runner.agents() == [{"id": "build", "name": "Build", "model": "sonnet"}]
 
 
 def test_empty_request(runner):

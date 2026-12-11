@@ -1,3 +1,7 @@
+---
+model: haiku
+---
+
 # Conservative Planner agent
 
 ## Focus

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import threading
 
+import agents
 import status
 
 RUNS_DIR = "code-factory-runs"
@@ -62,8 +63,15 @@ class Runner:
         self._previous_runs = set()
         self._run_dir = None
 
-    def start(self, request):
-        """Start a run, or raise RunError saying why it can't be started."""
+    def agents(self):
+        """List the agents of the skill a run would use."""
+        return agents.list_agents(self._require_skill_dir())
+
+    def start(self, request, models=None):
+        """Start a run, or raise RunError saying why it can't be started.
+
+        models maps an agent id to the model to use instead of its default.
+        """
         request = request.strip()
         if not request:
             raise RunError("Type a feature request first.")
@@ -73,13 +81,13 @@ class Runner:
             claude = shutil.which(self.claude_bin)
             if not claude:
                 raise RunError("The `claude` command was not found.")
-            skill_dir = find_skill_dir(self.workspace, self.home)
-            if not skill_dir:
-                raise RunError("The code-factory skill is not installed for this workspace.")
+            skill_dir = self._require_skill_dir()
+            models = models or {}
+            _check_models(models, agents.list_agents(skill_dir))
 
             previous_runs = self._list_runs()
             self._process, self.log_path = self._launch(
-                _command(claude, skill_dir), "/code-factory " + request
+                _command(claude, skill_dir, models), "/code-factory " + request
             )
             self._request = request
             self._previous_runs = previous_runs
@@ -117,6 +125,12 @@ class Runner:
                 pass
             except subprocess.TimeoutExpired:
                 os.killpg(self._process.pid, signal.SIGKILL)
+
+    def _require_skill_dir(self):
+        skill_dir = find_skill_dir(self.workspace, self.home)
+        if not skill_dir:
+            raise RunError("The code-factory skill is not installed for this workspace.")
+        return skill_dir
 
     def _launch(self, command, prompt):
         """Start the command in the workspace and return (process, log path)."""
@@ -168,18 +182,32 @@ class Runner:
         return _read(os.path.join(self._run_dir, "status.md"))
 
 
-def _command(claude, skill_dir):
+def _check_models(models, known_agents):
+    """Refuse unknown names, which also keeps free text out of the system prompt."""
+    known_ids = {agent["id"] for agent in known_agents}
+    for agent_id, model in models.items():
+        if agent_id not in known_ids:
+            raise RunError(f"Unknown agent: {agent_id}")
+        if model not in agents.MODELS:
+            raise RunError(f"Unknown model: {model}")
+
+
+def _command(claude, skill_dir, models):
     """Build the Claude Code command line, with the skill folder protected from edits."""
     real_skill_dir = os.path.realpath(skill_dir)
     # A leading "//" marks an absolute path in Claude Code permission rules.
     protected = [f"Edit(/{path}/**)" for path in sorted({skill_dir, real_skill_dir})]
-    return [
+    command = [
         claude, "-p",
         "--permission-mode", "acceptEdits",
         "--allowedTools", *ALLOWED_TOOLS,
         "--disallowedTools", *BLOCKED_TOOLS, *protected,
         "--add-dir", real_skill_dir,
     ]
+    if models:
+        overrides = ", ".join(f"{agent_id}={model}" for agent_id, model in sorted(models.items()))
+        command += ["--append-system-prompt", f"Code Factory model overrides: {overrides}"]
+    return command
 
 
 def _with_parents(path):

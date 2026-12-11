@@ -1,3 +1,7 @@
+---
+model: opus
+---
+
 # Plan Reviewer agent
 
 ## Focus

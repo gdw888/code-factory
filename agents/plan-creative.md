@@ -1,3 +1,7 @@
+---
+model: opus
+---
+
 # Creative Planner agent
 
 ## Focus

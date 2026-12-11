@@ -11,12 +11,17 @@ from server import make_server
 class StubRunner:
     def __init__(self):
         self.started = []
+        self.models = None
         self.busy = False
 
-    def start(self, text):
+    def agents(self):
+        return [{"id": "build", "name": "Build", "model": "sonnet"}]
+
+    def start(self, text, models=None):
         if self.busy:
             raise Busy("A run is already in progress.")
         self.started.append(text)
+        self.models = models
 
     def state(self):
         return {"state": "idle", "active": False}
@@ -58,6 +63,21 @@ def test_submit(app):
     assert runner.started == ["add a thing"]
 
 
+def test_agents(app):
+    _, port = app
+    status, body = call(port, "GET", "/agents")
+    payload = json.loads(body)
+    assert status == 200
+    assert payload["agents"][0]["id"] == "build"
+    assert payload["models"] == ["opus", "sonnet", "haiku"]
+
+
+def test_submit_with_models(app):
+    runner, port = app
+    assert submit(port, json.dumps({"request": "x", "models": {"build": "opus"}})) == 202
+    assert runner.models == {"build": "opus"}
+
+
 def test_duplicate_submission(app):
     runner, port = app
     runner.busy = True
@@ -78,7 +98,17 @@ def test_cross_site_requests_are_refused(app, headers, expected):
     assert runner.started == []
 
 
-@pytest.mark.parametrize("body", ["not json", "[]", "{}", '{"request": 5}'])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "not json",
+        "[]",
+        "{}",
+        '{"request": 5}',
+        '{"request": "x", "models": []}',
+        '{"request": "x", "models": {"build": 5}}',
+    ],
+)
 def test_bad_body(app, body):
     runner, port = app
     assert submit(port, body) == 400
