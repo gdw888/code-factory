@@ -1,5 +1,7 @@
 # code-factory
 
+[![CI](https://github.com/gdw888/code-factory/actions/workflows/ci.yml/badge.svg)](https://github.com/gdw888/code-factory/actions/workflows/ci.yml)
+
 A [Claude Code](https://claude.com/claude-code) skill that turns a feature request into code through an automated **Spec → Plan → Build → Review** pipeline.
 
 Every stage runs in a **fresh agent** that has no memory of the previous stage. Two planners propose competing plans, a plan reviewer picks one, a reviewer checks each build against the spec, and failed builds are retried for up to **3 rounds**. Agents communicate only through files on disk.
@@ -111,7 +113,7 @@ Then open http://127.0.0.1:8765. `--workspace` is the project the code is writte
 
 **Permissions.** There is no one to answer prompts, so Claude Code runs with file edits auto-accepted and only `python`, `python3`, `pytest`, `mkdir`, `ls` and `date` pre-approved as shell commands. `git commit`, `git push`, `gh` and edits to the skill folder are blocked. A project that needs other commands (such as `npm test`) may fail; add them to `ALLOWED_TOOLS` in `ui/runner.py`. This is not a sandbox: Python code can do anything your user account can. Your own Claude Code settings still apply on top.
 
-Tests: `python3 -m pytest ui/tests`
+Tests: `python3 -m pytest ui/tests` (also run on every push and pull request by `.github/workflows/ci.yml`, together with `ruff check ui`)
 
 ## Files
 
