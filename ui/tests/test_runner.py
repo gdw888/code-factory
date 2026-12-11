@@ -8,6 +8,9 @@ from runner import Busy, RunError, Runner, _command, find_skill_dir
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")
 
 
+MODELS = {"build": "haiku"}  # a model for every agent in the fake skill
+
+
 @pytest.fixture
 def workspace(tmp_path):
     skill = tmp_path / "project" / ".claude" / "skills" / "code-factory"
@@ -38,7 +41,7 @@ def wait_until_done(runner):
 def run_to_end(runner, monkeypatch, mode):
     """Run the fake CLI in the given mode and return the final state."""
     monkeypatch.setenv("FAKE_MODE", mode)
-    runner.start("add a thing")
+    runner.start("add a thing", MODELS)
     return wait_until_done(runner)
 
 
@@ -66,9 +69,9 @@ def test_unexpected_exit(runner, monkeypatch):
 
 def test_only_one_run_at_a_time(runner, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "hang")
-    runner.start("first")
+    runner.start("first", MODELS)
     with pytest.raises(Busy):
-        runner.start("second")
+        runner.start("second", MODELS)
     assert runner.state()["state"] == "running"
 
 
@@ -78,13 +81,13 @@ def test_older_runs_are_ignored(runner, workspace, monkeypatch):
     (old / "request.md").write_text("add a thing\n")
     (old / "status.md").write_text("Finished: 2020-01-01T00:00:00Z — PASS after 1 round\n")
     monkeypatch.setenv("FAKE_MODE", "hang")
-    runner.start("add a thing")
+    runner.start("add a thing", MODELS)
     assert runner.state()["state"] == "running"
 
 
 @pytest.mark.parametrize("request_text", ["--help", "-x do it", "여러 줄\n요청"])
 def test_request_text_is_passed_through_verbatim(runner, workspace, request_text):
-    runner.start(request_text)
+    runner.start(request_text, MODELS)
     assert wait_until_done(runner)["state"] == "passed"
     (run,) = (workspace / "code-factory-runs").iterdir()
     assert (run / "request.md").read_text() == request_text + "\n"
@@ -110,6 +113,15 @@ def test_run_with_an_override(runner):
 @pytest.mark.parametrize("models", [{"nobody": "opus"}, {"build": "gpt"}])
 def test_unknown_agent_or_model_is_refused(runner, models):
     with pytest.raises(RunError, match="Unknown"):
+        runner.start("add a thing", models)
+    assert runner.state()["state"] == "idle"
+
+
+@pytest.mark.parametrize("models", [None, {}, {"build": "haiku"}])
+def test_run_without_a_model_for_every_agent_is_refused(runner, workspace, models):
+    skill = workspace / ".claude" / "skills" / "code-factory"
+    (skill / "agents" / "review.md").write_text("# Review agent\n")
+    with pytest.raises(RunError, match="Missing: .*review"):
         runner.start("add a thing", models)
     assert runner.state()["state"] == "idle"
 

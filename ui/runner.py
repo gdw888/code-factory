@@ -70,7 +70,7 @@ class Runner:
     def start(self, request, models=None):
         """Start a run, or raise RunError saying why it can't be started.
 
-        models maps an agent id to the model to use instead of its default.
+        models maps every agent id to the model it should use.
         """
         request = request.strip()
         if not request:
@@ -183,13 +183,19 @@ class Runner:
 
 
 def _check_models(models, known_agents):
-    """Refuse unknown names, which also keeps free text out of the system prompt."""
+    """Require a model for every agent, and refuse unknown names.
+
+    Refusing unknown names also keeps free text out of the system prompt.
+    """
     known_ids = {agent["id"] for agent in known_agents}
     for agent_id, model in models.items():
         if agent_id not in known_ids:
             raise RunError(f"Unknown agent: {agent_id}")
         if model not in agents.MODELS:
             raise RunError(f"Unknown model: {model}")
+    missing = sorted(known_ids - set(models))
+    if missing:
+        raise RunError(f"Choose a model for every agent. Missing: {', '.join(missing)}")
 
 
 def _command(claude, skill_dir, models):

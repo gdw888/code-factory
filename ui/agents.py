@@ -4,6 +4,7 @@ import os
 import re
 
 MODELS = ("opus", "sonnet", "haiku")
+UI_DEFAULT_MODEL = "haiku"  # preselected for every agent in the web UI
 
 _FRONT_MATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*$", re.M | re.S)
 _MODEL = re.compile(r"^model:[ \t]*(\S+)[ \t]*$", re.M)

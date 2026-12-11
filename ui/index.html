@@ -95,14 +95,12 @@ function showError(text) {
   $("error").textContent = text;
 }
 
-// One picker per agent the server reports, with the agent's default selected.
-function addModelPicker(agent, models) {
+// One picker per agent the server reports, with the same model preselected in each.
+function addModelPicker(agent, models, preselected) {
   const select = document.createElement("select");
   select.dataset.agent = agent.id;
-  // An empty value sends no override.
-  if (!models.includes(agent.model)) select.add(new Option(agent.model || "Session default", ""));
   for (const model of models) {
-    const isDefault = model === agent.model;
+    const isDefault = model === preselected;
     select.add(new Option(model, model, isDefault, isDefault));
   }
   const label = document.createElement("label");
@@ -118,7 +116,7 @@ async function loadAgents() {
       showError(body.error);
       return;
     }
-    for (const agent of body.agents) addModelPicker(agent, body.models);
+    for (const agent of body.agents) addModelPicker(agent, body.models, body.default);
     $("models").hidden = body.agents.length === 0;
   } catch {
     showError(OFFLINE_MESSAGE);
@@ -126,8 +124,8 @@ async function loadAgents() {
 }
 
 function selectedModels() {
-  const picked = [...$("models").querySelectorAll("select")].filter((select) => select.value);
-  return Object.fromEntries(picked.map((select) => [select.dataset.agent, select.value]));
+  const selects = [...$("models").querySelectorAll("select")];
+  return Object.fromEntries(selects.map((select) => [select.dataset.agent, select.value]));
 }
 
 function render(run) {
