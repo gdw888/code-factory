@@ -13,6 +13,7 @@ from runner import RunError, Runner
 
 HOST = "127.0.0.1"
 MAX_BODY = 100_000
+FILES_ROUTE = "/runs/current/files"
 INDEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 
 
@@ -62,6 +63,14 @@ def make_server(runner, port):
                 self._send_json(200, {"agents": runner.agents(), **options})
             elif self.path == "/status":
                 self._send_json(200, runner.state())
+            elif self.path == FILES_ROUTE:
+                self._send_json(200, runner.files())
+            elif self.path.startswith(FILES_ROUTE + "/"):
+                # Sent as JSON, so file content is never rendered as a page.
+                found = runner.read_file(self.path[len(FILES_ROUTE) + 1 :])
+                if found is None:
+                    raise Rejected(404, "Not found")
+                self._send_json(200, found)
             else:
                 raise Rejected(404, "Not found")
 

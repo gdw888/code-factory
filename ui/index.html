@@ -72,6 +72,19 @@
   li.stopped { color: var(--text); }
   li.stopped::before { content: "\25A0"; border-color: var(--muted); background: var(--muted); color: var(--card); }
   li.stopped::after { background: var(--ok); }
+  li button { margin: 0; padding: 0; background: none; color: inherit; text-decoration: underline; }
+  li button:disabled { opacity: 1; text-decoration: none; }
+  li.clickable { cursor: pointer; }
+  #files { margin-top: 16px; border-top: 1px solid var(--line); }
+  #files h2 { margin: 12px 0 4px; font-size: .75rem; text-transform: uppercase;
+              letter-spacing: .06em; color: var(--muted); }
+  #files button { margin: 0 8px 6px 0; padding: 4px 10px; font-size: .85rem; font-weight: 500;
+                  background: var(--bg); color: var(--text); border: 1px solid var(--line); }
+  #files button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  .winner { margin-left: 8px; color: var(--ok); font-weight: 700; }
+  #viewer pre { max-height: 420px; overflow: auto; margin: 4px 0 0; padding: 12px; white-space: pre-wrap;
+                overflow-wrap: anywhere; background: var(--bg); border: 1px solid var(--line);
+                border-radius: 8px; font: .8rem ui-monospace, SFMono-Regular, Menlo, monospace; }
   #error { margin: 0 0 16px; color: var(--bad); }
   #error:empty { display: none; }
   @media (prefers-reduced-motion: no-preference) { li::before, li::after { transition: background .2s, border-color .2s; } }
@@ -98,10 +111,10 @@
 <p id="error" role="alert"></p>
 <section id="progress" class="card" hidden>
   <ol id="stages">
-    <li data-stage="spec">Spec</li>
-    <li data-stage="plan">Plan</li>
-    <li data-stage="build">Build</li>
-    <li data-stage="review">Review</li>
+    <li data-stage="spec"><button type="button" disabled>Spec</button></li>
+    <li data-stage="plan"><button type="button" disabled>Plan</button></li>
+    <li data-stage="build"><button type="button" disabled>Build</button></li>
+    <li data-stage="review"><button type="button" disabled>Review</button></li>
   </ol>
   <p id="message" aria-live="polite"></p>
   <button id="stop" type="button" hidden>Stop</button>
@@ -110,6 +123,14 @@
     <summary>Error details</summary>
     <pre id="details-text"></pre>
   </details>
+  <div id="files" hidden>
+    <div id="file-list"></div>
+    <div id="viewer" hidden>
+      <h2 id="viewer-title"></h2>
+      <pre id="viewer-text" tabindex="0"></pre>
+      <button type="button" id="viewer-close">Close file</button>
+    </div>
+  </div>
 </section>
 </main>
 <script>
@@ -121,6 +142,13 @@ const POLL_MS = 2000;
 const $ = (id) => document.getElementById(id);
 let offline = false; // true after a failed poll, until one succeeds
 let stopping = false; // true while a stop request is in flight
+
+const GROUP_NAMES = { request: "Request", ...STAGE_NAMES, log: "Log" };
+const FILES_URL = "/runs/current/files";
+let runFiles = { run: null, winner: null, files: [] };
+let stageFilter = null; // the stage whose files are listed, or null for all
+let openFile = null; // path of the file in the viewer
+let listed = ""; // what the file list was last built from
 
 function plural(count, word, words = `${word}s`) {
   return `${count} ${count === 1 ? word : words}`;
@@ -220,10 +248,109 @@ function render(run) {
   if ($("details-text").textContent !== details) $("details-text").textContent = details;
 }
 
+function hasFiles(stage) {
+  return runFiles.files.some((file) => file.stage === stage);
+}
+
+function fileButton(file) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = file.path.split("/").pop();
+  button.setAttribute("aria-pressed", file.path === openFile);
+  button.addEventListener("click", () => showFile(file.path));
+  if (file.path === `plan/${runFiles.winner}.md`) {
+    const badge = document.createElement("span");
+    badge.className = "winner";
+    badge.textContent = "✓ winner";
+    button.append(badge);
+  }
+  return button;
+}
+
+function renderFiles() {
+  for (const item of $("stages").children) {
+    const available = hasFiles(item.dataset.stage);
+    item.classList.toggle("clickable", available);
+    item.querySelector("button").disabled = !available;
+  }
+  $("files").hidden = runFiles.files.length === 0;
+  $("viewer").hidden = openFile === null;
+  // Rebuild only on change, so keyboard focus survives a poll.
+  const key = JSON.stringify([runFiles, stageFilter, openFile]);
+  if (key === listed) return;
+  listed = key;
+  const groups = [];
+  for (const [stage, name] of Object.entries(GROUP_NAMES)) {
+    const files = runFiles.files.filter((file) => file.stage === stage);
+    if (!files.length || (stageFilter && stage !== stageFilter)) continue;
+    const heading = document.createElement("h2");
+    heading.textContent = name;
+    const group = document.createElement("div");
+    group.append(heading, ...files.map(fileButton));
+    groups.push(group);
+  }
+  if (stageFilter) {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.textContent = "Show all files";
+    all.addEventListener("click", () => {
+      stageFilter = null;
+      renderFiles();
+    });
+    groups.push(all);
+  }
+  $("file-list").replaceChildren(...groups);
+}
+
+async function loadOpenFile() {
+  const path = openFile;
+  if (path === null) return;
+  const response = await fetch(`${FILES_URL}/${path}`);
+  const body = await response.json();
+  if (path !== openFile) return; // another file was picked in the meantime
+  let text = response.ok ? body.content : "This file is no longer available.";
+  if (body.truncated) text += "\n\n… The rest of this file is too large to show.";
+  $("viewer-title").textContent = path;
+  if ($("viewer-text").textContent !== text) $("viewer-text").textContent = text;
+}
+
+async function showFile(path) {
+  openFile = path;
+  $("viewer-title").textContent = path;
+  $("viewer-text").textContent = "";
+  renderFiles();
+  try {
+    await loadOpenFile();
+  } catch {
+    showError(OFFLINE_MESSAGE);
+  }
+}
+
+// Show one stage's files, opening the last: the plan decision, or the latest round.
+function showStage(stage) {
+  const files = runFiles.files.filter((file) => file.stage === stage);
+  if (!files.length) return;
+  stageFilter = stage;
+  showFile(files[files.length - 1].path);
+}
+
+async function refreshFiles() {
+  const response = await fetch(FILES_URL);
+  const latest = await response.json();
+  if (latest.run !== runFiles.run) {
+    stageFilter = null;
+    openFile = null;
+  }
+  runFiles = latest;
+  renderFiles();
+  await loadOpenFile();
+}
+
 async function poll() {
   try {
     const response = await fetch("/status");
     render(await response.json());
+    await refreshFiles();
     if (offline) showError("");
     offline = false;
   } catch {
@@ -282,6 +409,13 @@ async function stopRun() {
 
 $("form").addEventListener("submit", submit);
 $("stop").addEventListener("click", stopRun);
+for (const item of $("stages").children) {
+  item.addEventListener("click", () => showStage(item.dataset.stage));
+}
+$("viewer-close").addEventListener("click", () => {
+  openFile = null;
+  renderFiles();
+});
 loadAgents();
 poll();
 setInterval(poll, POLL_MS);

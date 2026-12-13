@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+import runfiles
 from runner import Busy, RunError, Runner, _command, find_skill_dir
 
 FAKE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")
@@ -90,6 +91,59 @@ def test_a_new_run_after_a_stop_is_not_stopped(runner, monkeypatch):
     runner.start("add a thing", MODELS)
     runner.stop()
     assert run_to_end(runner, monkeypatch, "crash")["state"] == "failed"
+
+
+def test_run_files_are_listed_with_the_winner(runner, monkeypatch):
+    assert runner.files() == {"run": None, "winner": None, "files": []}
+    run_to_end(runner, monkeypatch, "retry")
+    listing = runner.files()
+    assert listing["winner"] == "conservative"
+    assert [item["path"] for item in listing["files"]] == [
+        "request.md",
+        "spec.md",
+        "plan/creative.md",
+        "plan/conservative.md",
+        "plan/decision.md",
+        "build/round-1.md",
+        "build/round-2.md",
+        "review/round-1.md",
+        "review/round-2.md",
+        "status.md",
+    ]
+    assert runner.read_file("review/round-1.md") == {
+        "path": "review/round-1.md",
+        "content": "Verdict: FAIL\n",
+        "truncated": False,
+    }
+
+
+@pytest.fixture
+def run_dir(runner, workspace, monkeypatch):
+    run_to_end(runner, monkeypatch, "pass")
+    return workspace / "code-factory-runs" / runner.files()["run"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "..", "../secret", "plan/../../secret", "/etc/passwd", "plan", "status.json", "%2e%2e/secret"],
+)
+def test_only_run_files_can_be_read(runner, run_dir, path):
+    (run_dir.parent / "secret").write_text("secret")
+    assert runner.read_file(path) is None
+
+
+def test_symlinks_leaving_the_run_folder_are_refused(runner, run_dir, tmp_path):
+    (tmp_path / "secret").write_text("secret")
+    (run_dir / "spec.md").unlink()
+    (run_dir / "spec.md").symlink_to(tmp_path / "secret")
+    assert runner.read_file("spec.md") is None
+    assert "spec.md" not in [item["path"] for item in runner.files()["files"]]
+
+
+def test_large_files_are_cut_off(runner, run_dir):
+    (run_dir / "spec.md").write_text("x" * (runfiles.MAX_FILE + 1))
+    found = runner.read_file("spec.md")
+    assert (len(found["content"]), found["truncated"]) == (runfiles.MAX_FILE, True)
 
 
 def test_unexpected_exit(runner, monkeypatch):

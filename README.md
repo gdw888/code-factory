@@ -108,6 +108,7 @@ python3 ~/.claude/skills/code-factory/ui/server.py --workspace /path/to/your/pro
 Then open http://127.0.0.1:8765. `--workspace` is the project the code is written into (default: current folder); the skill must be installed for it. Use `--port` to change the port.
 
 - Each agent has a model picker, set to `haiku`. Every run sends a model for every agent, and a run missing one is refused. Your choice applies to that run only. The pickers are built from the files in `agents/`; a new file gets one automatically, though the agent only runs once `SKILL.md` has a stage for it.
+- The run's files (request, spec, plans and the winner, build notes, reviews and `status.md`) are listed under the stage tracker as they appear. Click a file to read it as plain text, or click a stage to see only its files. Only the run started in this server session is shown.
 - One run at a time. The **Stop** button ends the active run; files already written to the project are left as they are. Stopping the server also stops the active run.
 - Progress comes from the run's `status.json`; if it is missing or unreadable (older runs, for example), from `status.md`. When the run ends you see the result, rounds, reviews, retries and duration.
 - The UI never commits or pushes. Everything else about the run folder is the same as above.
@@ -121,7 +122,7 @@ Tests: `python3 -m pytest ui/tests` (also run on every push and pull request by 
 ```
 code-factory/
 ├── SKILL.md              # orchestrator instructions: pipeline, plan selection, retry loop, reporting
-├── ui/                   # local web UI (server.py, runner.py, agents.py, status.py, index.html, tests/)
+├── ui/                   # local web UI (server.py, runner.py, runfiles.py, agents.py, status.py, index.html, tests/)
 └── agents/
     ├── spec.md           # Spec agent role
     ├── plan-creative.md  # Creative Planner role

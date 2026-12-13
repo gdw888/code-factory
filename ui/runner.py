@@ -7,6 +7,7 @@ import tempfile
 import threading
 
 import agents
+import runfiles
 import status
 
 RUNS_DIR = "code-factory-runs"
@@ -124,6 +125,24 @@ class Runner:
             run["details"] = _tail(output)
         return run
 
+    def files(self):
+        """List the current or most recent run's files, and which plan won."""
+        with self._lock:
+            run_dir = self._current_run_dir()
+        if run_dir is None:
+            return {"run": None, "winner": None, "files": []}
+        return {
+            "run": os.path.basename(run_dir),
+            "winner": runfiles.winner(run_dir),
+            "files": runfiles.list_files(run_dir),
+        }
+
+    def read_file(self, path):
+        """Return one of that run's files, or None if it can't be served."""
+        with self._lock:
+            run_dir = self._current_run_dir()
+        return runfiles.read_file(run_dir, path) if run_dir else None
+
     def stop(self):
         """Kill a run that is still going, including anything it started."""
         with self._lock:
@@ -188,13 +207,19 @@ class Runner:
             return paths[0]
         return None
 
+    def _current_run_dir(self):
+        """The folder of the run started here, or None if there isn't one yet."""
+        if self._process is not None:
+            self._run_dir = self._run_dir or self._find_run_dir()
+        return self._run_dir
+
     def _read_status(self):
-        self._run_dir = self._run_dir or self._find_run_dir()
-        if self._run_dir is None:
+        run_dir = self._current_run_dir()
+        if run_dir is None:
             return status.parse("")
         return status.read(
-            _read(os.path.join(self._run_dir, "status.json")),
-            _read(os.path.join(self._run_dir, "status.md")),
+            _read(os.path.join(run_dir, "status.json")),
+            _read(os.path.join(run_dir, "status.md")),
         )
 
 
