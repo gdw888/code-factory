@@ -61,6 +61,31 @@ def test_plan_failure(runner, monkeypatch):
     assert state["reason"] == "malformed plan decision"
 
 
+def test_stop_ends_the_run_as_stopped(runner, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    runner.start("add a thing", MODELS)
+    runner.stop()
+    state = runner.state()
+    assert (state["state"], state["active"]) == ("stopped", False)
+    assert "reason" not in state or state["reason"] is None
+    assert "details" not in state
+
+
+def test_stop_without_an_active_run_changes_nothing(runner, monkeypatch):
+    runner.stop()
+    assert runner.state()["state"] == "idle"
+    run_to_end(runner, monkeypatch, "pass")
+    runner.stop()
+    assert runner.state()["state"] == "passed"
+
+
+def test_a_new_run_after_a_stop_is_not_stopped(runner, monkeypatch):
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    runner.start("add a thing", MODELS)
+    runner.stop()
+    assert run_to_end(runner, monkeypatch, "crash")["state"] == "failed"
+
+
 def test_unexpected_exit(runner, monkeypatch):
     state = run_to_end(runner, monkeypatch, "crash")
     assert (state["state"], state["stage"]) == ("failed", "plan")

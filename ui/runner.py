@@ -63,6 +63,7 @@ class Runner:
         self._request = None
         self._previous_runs = set()
         self._run_dir = None
+        self._stopped = False
 
     def agents(self):
         """List the agents of the skill a run would use."""
@@ -93,6 +94,7 @@ class Runner:
             self._request = request
             self._previous_runs = previous_runs
             self._run_dir = None
+            self._stopped = False
 
     def state(self):
         """Describe the current or most recent run for the UI."""
@@ -109,6 +111,9 @@ class Runner:
         outcome = run.pop("outcome")
         if outcome:
             run["state"] = "passed" if outcome == "PASS" else "failed"
+        elif self._stopped:
+            # Ended by stop(), so it is not reported as ended unexpectedly.
+            run["state"] = "stopped"
         elif active:
             run["state"] = "running"
         else:
@@ -124,6 +129,7 @@ class Runner:
         with self._lock:
             if not self._active():
                 return
+            self._stopped = True
             try:
                 os.killpg(self._process.pid, signal.SIGTERM)
                 self._process.wait(timeout=10)
@@ -131,6 +137,7 @@ class Runner:
                 pass
             except subprocess.TimeoutExpired:
                 os.killpg(self._process.pid, signal.SIGKILL)
+                self._process.wait()
 
     def _require_skill_dir(self):
         skill_dir = find_skill_dir(self.workspace, self.home)
