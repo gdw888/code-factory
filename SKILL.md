@@ -46,7 +46,41 @@ Models: <id>=<model>, ... (`inherit` where unset)
 |------|-------|-------|--------|
 ```
 
+- Write `<run>/status.json`, as described under **status.json** below.
+
 Append a row after every stage finishes. Mirror progress in your task list (Spec, Plan, Build/Review round 1, …).
+
+### status.json
+`status.md` is the log for people. `<run>/status.json` is the same progress for programs (the web UI reads it), so keep both up to date. Rewrite the whole file with the `Write` tool each time; it must always be valid JSON with exactly these keys:
+
+```json
+{
+  "run_id": "<run-id>",
+  "request": "<one-line summary>",
+  "started": "<ISO timestamp>",
+  "finished": null,
+  "stage": "spec",
+  "round": null,
+  "stages": [
+    {"stage": "spec", "round": null, "status": "running", "time": "<ISO timestamp>"}
+  ],
+  "winner": null,
+  "outcome": null,
+  "failure_reason": null
+}
+```
+
+- `stage` is `spec`, `plan`, `build` or `review`: the stage running now, or the last one that ran. `round` is `1`, `2` or `3` for `build` and `review`, and `null` for `spec` and `plan`.
+- `stages` has one entry per stage per round. The two planners and the Plan Reviewer together are the single `plan` entry. `status` is `running`, `passed` or `failed`; `time` is when that status was set.
+- `winner` is `null`, `"creative"` or `"conservative"`.
+- `outcome` is `null` until the run ends, then `"PASS"` or `"FAIL"`.
+- `failure_reason` is a short sentence, without file paths, set only when Spec or Plan fails. Otherwise `null`.
+
+Update it at these moments:
+1. **Run set up:** the content above.
+2. **Before starting a stage's agents:** set `stage` and `round`, and add its entry as `running` (the `spec` entry is already there).
+3. **After a stage finishes:** set its entry to `passed` or `failed`. A Review entry is `passed` only for `Verdict: PASS`. A Build that produced no notes is `failed`. After the Plan Reviewer picks, also set `winner`.
+4. **When the run ends**, including a stop in Spec or Plan: set `finished` and `outcome` (and `failure_reason` for a Spec or Plan failure).
 
 ## 2. Spec stage
 Agent prompt:
@@ -158,7 +192,7 @@ Read `<run>/review/round-<n>.md` yourself and find the `Verdict:` line.
 - Missing or unreadable verdict line → treat as FAIL, note "malformed review" in `status.md`, and continue as for FAIL. Do not re-run the reviewer.
 
 ## 5. Report to the user
-Append a final line to `status.md` (`Finished: <timestamp> — PASS|FAIL after <n> rounds`), then tell the user:
+Append a final line to `status.md` (`Finished: <timestamp> — PASS|FAIL after <n> rounds`), set `finished` and `outcome` in `status.json`, then tell the user:
 
 **Success:** verdict PASS, the winning plan (creative or conservative) and its path, round count, files changed (from the last `build/round-<n>.md`), any `minor` issues the reviewer listed, and the run folder path.
 
