@@ -103,7 +103,7 @@ class Runner:
             # between the two steps is not reported as ended unexpectedly.
             active = self._active()
             exit_code = None if active else self._process.returncode
-            run = status.parse(self._read_status())
+            run = self._read_status()
             output = _read(self.log_path) if self.log_path else ""
 
         outcome = run.pop("outcome")
@@ -184,8 +184,11 @@ class Runner:
     def _read_status(self):
         self._run_dir = self._run_dir or self._find_run_dir()
         if self._run_dir is None:
-            return ""
-        return _read(os.path.join(self._run_dir, "status.md"))
+            return status.parse("")
+        return status.read(
+            _read(os.path.join(self._run_dir, "status.json")),
+            _read(os.path.join(self._run_dir, "status.md")),
+        )
 
 
 def _check_models(models, known_agents):

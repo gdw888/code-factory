@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-from status import parse
+from status import parse, parse_json, read
 
 HEADER = """# Code Factory run 20261210-131304-demo
 Request: demo
@@ -96,3 +98,75 @@ def test_extra_columns_are_tolerated():
         "| 13:13 | Spec | – | sonnet | spec.md written |\n"
     )
     assert parse(text)["stage"] == "plan"
+
+
+def entry(stage, round_no=None, status="passed"):
+    return {"stage": stage, "round": round_no, "status": status, "time": "2026-12-10T18:14:00Z"}
+
+
+def status_json(**changes):
+    data = {
+        "started": "2026-12-10T18:13:04Z",
+        "finished": None,
+        "stage": "spec",
+        "round": None,
+        "stages": [entry("spec", status="running")],
+        "outcome": None,
+        "failure_reason": None,
+    }
+    data.update(changes)
+    return json.dumps(data)
+
+
+def test_json_stage_in_progress():
+    result = parse_json(status_json(stage="build", round=2))
+    assert (result["stage"], result["round"], result["outcome"]) == ("build", 2, None)
+
+
+def test_json_finished_run():
+    stages = [entry("spec"), entry("plan")]
+    stages += [entry("build", 1), entry("review", 1, "failed")]
+    stages += [entry("build", 2), entry("review", 2)]
+    text = status_json(
+        stage="review", round=2, stages=stages, outcome="PASS", finished="2026-12-10T18:15:23Z"
+    )
+    result = parse_json(text)
+    assert (result["outcome"], result["stage"], result["round"]) == ("PASS", "review", 2)
+    assert result["summary"] == {"rounds": 2, "reviews": 2, "retries": 1, "duration_seconds": 139}
+
+
+def test_json_plan_failure_reason_never_contains_a_path():
+    text = status_json(
+        stage="plan",
+        stages=[entry("spec"), entry("plan", status="failed")],
+        outcome="FAIL",
+        failure_reason="missing /tmp/run/plan/creative.md",
+    )
+    result = parse_json(text)
+    assert (result["outcome"], result["reason"]) == ("FAIL", "missing creative.md")
+    assert result["summary"] is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        '{"stage": "build"',
+        "[]",
+        "{}",
+        status_json(stage="deploy"),
+        status_json(outcome="maybe"),
+        status_json(stage="build", round=None),
+        status_json(round=1),
+        status_json(stages=None),
+        status_json(stages=["spec"]),
+        status_json(stages=[entry("build", "1")]),
+    ],
+)
+def test_unusable_json_falls_back_to_markdown(text):
+    assert parse_json(text) is None
+    assert read(text, HEADER + SPEC)["stage"] == "plan"
+
+
+def test_json_is_preferred_over_markdown():
+    assert read(status_json(stage="review", round=1), HEADER + SPEC)["stage"] == "review"

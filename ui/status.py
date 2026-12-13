@@ -1,15 +1,19 @@
-"""Turn a run's status.md into the stage and summary the UI shows.
+"""Turn a run's status files into the stage and summary the UI shows.
 
-status.md is written by the orchestrator in prose-like Markdown, so matching is
-deliberately forgiving. A table row is appended only after a stage finishes,
+status.json is the structured record and is preferred. status.md is the fallback
+for runs that have no usable status.json, such as older ones. It is written
+by the orchestrator in prose-like Markdown, so matching is deliberately forgiving. A table row is appended only after a stage finishes,
 which means the stage in progress is the one *after* the last row.
 """
+import json
 import re
 from datetime import datetime
 from typing import NamedTuple, Optional
 
 MAX_ROUNDS = 3
+STAGES = ("spec", "plan", "build", "review")
 ROUND_STAGES = ("build", "review")
+STATUSES = ("running", "passed", "failed")
 
 _WINNER = re.compile(r"winner\s*[=:]\s*\**\s*(creative|conservative)", re.I)
 _FINISHED = re.compile(r"^\s*\|?\s*Finished:\s*(\S+)(.*)$", re.M)
@@ -22,6 +26,54 @@ class Row(NamedTuple):
     stage: str
     round: Optional[int]  # set only for Build and Review
     result: str
+
+
+def read(json_text, markdown_text):
+    """Report from status.json, or from status.md if the JSON can't be used."""
+    return parse_json(json_text) or parse(markdown_text)
+
+
+def parse_json(text):
+    """Return the same dict as parse, or None if status.json is missing or malformed."""
+    try:
+        data = json.loads(text)
+        stage, round_no, outcome = data["stage"], data["round"], data["outcome"]
+        entries = data["stages"]
+        valid = (
+            stage in STAGES
+            and outcome in (None, "PASS", "FAIL")
+            and _is_round(stage, round_no)
+            and all(
+                entry["stage"] in STAGES
+                and entry["status"] in STATUSES
+                and _is_round(entry["stage"], entry["round"])
+                for entry in entries
+            )
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not valid:
+        return None
+
+    if outcome is None:
+        return _report(stage, round_no)
+    round_entries = [entry for entry in entries if entry["stage"] in ROUND_STAGES]
+    if not round_entries:
+        reason = data.get("failure_reason")
+        if outcome != "FAIL" or not isinstance(reason, str):
+            reason = None
+        return _report(stage, round_no, outcome, reason=reason and _without_paths(reason))
+
+    rows = [Row(entry["stage"], entry["round"], entry["status"]) for entry in round_entries]
+    duration = _duration(data.get("started"), data.get("finished"))
+    return _report(stage, round_no, outcome, summary=_summarize(rows, duration))
+
+
+def _is_round(stage, round_no):
+    """Build and Review have a round number from 1 to MAX_ROUNDS; other stages have none."""
+    if stage not in ROUND_STAGES:
+        return round_no is None
+    return type(round_no) is int and 1 <= round_no <= MAX_ROUNDS
 
 
 def parse(text):
@@ -54,7 +106,8 @@ def parse(text):
         return _report(stage, round_no, outcome)
 
     last = round_rows[-1]
-    summary = _summarize(round_rows, _duration(body, finished_at))
+    started = _STARTED.search(body)
+    summary = _summarize(round_rows, _duration(started and started.group(1), finished_at))
     return _report(last.stage, last.round, outcome, summary=summary)
 
 
@@ -135,19 +188,19 @@ def _summarize(round_rows, duration_seconds):
 
 def _failure_reason(result):
     reason = _FAIL.sub("", result, count=1).strip(" -—–:()\"'`")
-    # The UI never shows paths, so keep only the file name.
-    reason = re.sub(r"\S*/(\S+)", r"\1", reason)
-    return reason or None
+    return _without_paths(reason) or None
 
 
-def _duration(text, finished_at):
-    """Return whole seconds from the Started line to finished_at, if both are usable."""
-    started = _STARTED.search(text)
-    if not started:
-        return None
+def _without_paths(text):
+    """The UI never shows paths, so keep only the file name."""
+    return re.sub(r"\S*/(\S+)", r"\1", text)
+
+
+def _duration(started_at, finished_at):
+    """Return whole seconds between two timestamps, if both are usable."""
     try:
-        elapsed = _timestamp(finished_at) - _timestamp(started.group(1))
-    except (ValueError, TypeError):
+        elapsed = _timestamp(finished_at) - _timestamp(started_at)
+    except (ValueError, TypeError, AttributeError):
         return None
     seconds = int(elapsed.total_seconds())
     return seconds if seconds >= 0 else None
