@@ -61,6 +61,12 @@ def test_plan_failure(runner, monkeypatch):
     assert state["reason"] == "malformed plan decision"
 
 
+def test_run_without_status_json_is_read_from_markdown(runner, workspace, monkeypatch):
+    state = run_to_end(runner, monkeypatch, "legacy")
+    assert not list(workspace.glob("code-factory-runs/*/status.json"))
+    assert (state["state"], state["summary"]["rounds"]) == ("passed", 1)
+
+
 def test_unexpected_exit(runner, monkeypatch):
     state = run_to_end(runner, monkeypatch, "crash")
     assert (state["state"], state["stage"]) == ("failed", "plan")
