@@ -67,6 +67,12 @@ def finish(outcome, reason=None):
     save()
 
 
+def write(path, text):
+    os.makedirs(os.path.dirname(os.path.join(run, path)), exist_ok=True)
+    with open(os.path.join(run, path), "w") as handle:
+        handle.write(text + "\n")
+
+
 def row(stage, round_no, result):
     time.sleep(delay)
     log("| 00:00 | %s | %s | %s |" % (stage, round_no, result))
@@ -77,12 +83,15 @@ log("| Time | Stage | Round | Result |\n|------|-------|-------|--------|")
 begin("spec")
 if mode == "hang":
     time.sleep(60)
+write("spec.md", "# Spec\nR1: " + request.strip())
 row("Spec", "–", "spec.md written")
 end()
 begin("plan")
 if mode == "crash":
     print("Error: API request failed: 529 overloaded", file=sys.stderr)
     sys.exit(1)
+write("plan/creative.md", "# Creative plan")
+write("plan/conservative.md", "# Conservative plan")
 row("Creative Planner", "–", "plan/creative.md written")
 row("Conservative Planner", "–", "plan/conservative.md written")
 if mode == "bad-plan":
@@ -90,6 +99,7 @@ if mode == "bad-plan":
     end("failed")
     finish("FAIL", "malformed plan decision")
     sys.exit(0)
+write("plan/decision.md", "Winner: conservative\n\nIt stays close to the existing code.")
 row("Plan review", "–", "Plan review: winner = conservative")
 state["winner"] = "conservative"
 end()
@@ -97,9 +107,11 @@ end()
 verdicts = {"retry": ["FAIL", "PASS"], "fail": ["FAIL"] * 3}.get(mode, ["PASS"])
 for number, verdict in enumerate(verdicts, 1):
     begin("build", number)
+    write("build/round-%d.md" % number, "# Build notes, round %d" % number)
     row("Build", number, "build/round-%d.md written" % number)
     end()
     begin("review", number)
+    write("review/round-%d.md" % number, "Verdict: " + verdict)
     row("Review", number, verdict)
     end("passed" if verdict == "PASS" else "failed")
 count = len(verdicts)

@@ -28,6 +28,14 @@ class StubRunner:
     def stop(self):
         self.stops += 1
 
+    def files(self):
+        return {"run": "demo", "winner": None, "files": [{"stage": "spec", "path": "spec.md"}]}
+
+    def read_file(self, path):
+        if path != "spec.md":
+            return None
+        return {"path": path, "content": "<script>", "truncated": False}
+
     def state(self):
         return {"state": "idle", "active": False}
 
@@ -152,3 +160,23 @@ def test_cross_site_stops_are_refused(app, headers, expected):
     runner, port = app
     assert stop(port, **headers) == expected
     assert runner.stops == 0
+
+
+def test_file_list_and_read(app):
+    _, port = app
+    status, body = call(port, "GET", "/runs/current/files")
+    assert status == 200 and json.loads(body)["files"][0]["path"] == "spec.md"
+    status, body = call(port, "GET", "/runs/current/files/spec.md")
+    assert status == 200 and json.loads(body)["content"] == "<script>"
+
+
+@pytest.mark.parametrize("path", ["nope.md", "../server.py", "%2e%2e/server.py", "/etc/passwd", ""])
+def test_unknown_files_are_not_found(app, path):
+    _, port = app
+    assert call(port, "GET", "/runs/current/files/" + path)[0] == 404
+
+
+@pytest.mark.parametrize("path", ["/runs/current/files", "/runs/current/files/spec.md"])
+def test_files_need_a_local_host(app, path):
+    _, port = app
+    assert call(port, "GET", path, headers={"Host": "evil.example"})[0] == 403
