@@ -67,6 +67,11 @@
   li.failed { color: var(--bad); }
   li.failed::before { content: "!"; border-color: var(--bad); background: var(--bad); color: var(--card); }
   #message { margin: 0; font-weight: 600; }
+  #stop { background: var(--bad); color: var(--card); }
+  #stop-note { margin: 8px 0 0; color: var(--muted); font-size: .85rem; }
+  li.stopped { color: var(--text); }
+  li.stopped::before { content: "\25A0"; border-color: var(--muted); background: var(--muted); color: var(--card); }
+  li.stopped::after { background: var(--ok); }
   #error { margin: 0 0 16px; color: var(--bad); }
   #error:empty { display: none; }
   @media (prefers-reduced-motion: no-preference) { li::before, li::after { transition: background .2s, border-color .2s; } }
@@ -99,6 +104,8 @@
     <li data-stage="review">Review</li>
   </ol>
   <p id="message" aria-live="polite"></p>
+  <button id="stop" type="button" hidden>Stop</button>
+  <p id="stop-note" hidden>Stopping leaves files already written to the project as they are.</p>
   <details id="details" hidden>
     <summary>Error details</summary>
     <pre id="details-text"></pre>
@@ -113,6 +120,7 @@ const POLL_MS = 2000;
 
 const $ = (id) => document.getElementById(id);
 let offline = false; // true after a failed poll, until one succeeds
+let stopping = false; // true while a stop request is in flight
 
 function plural(count, word, words = `${word}s`) {
   return `${count} ${count === 1 ? word : words}`;
@@ -139,6 +147,7 @@ function describe(run) {
     const round = run.round ? ` (round ${run.round})` : "";
     return `Running: ${stage}${round}`;
   }
+  if (run.state === "stopped") return `Stopped at ${stage}`;
   if (run.summary) return describeSummary(run.state, run.summary);
   const code = run.exit_code ? ` (exit code ${run.exit_code})` : "";
   return `Failed at ${stage}: ${run.reason || "no reason recorded"}${code}`;
@@ -148,7 +157,7 @@ function stageClass(stage, run) {
   if (run.state === "passed") return "done";
   const index = STAGES.indexOf(stage);
   const current = STAGES.indexOf(run.stage);
-  if (index === current) return run.state === "failed" ? "failed" : "current";
+  if (index === current) return run.state === "running" ? "current" : run.state;
   return index < current ? "done" : "";
 }
 
@@ -193,6 +202,11 @@ function render(run) {
   $("submit").disabled = run.active;
   $("models").disabled = run.active;
   $("progress").hidden = run.state === "idle";
+  $("stop").hidden = !run.active;
+  $("stop").disabled = stopping;
+  $("stop").textContent = stopping ? "Stopping…" : "Stop";
+  // Shown before stopping as a warning, and afterwards as a reminder.
+  $("stop-note").hidden = !(run.active || run.state === "stopped");
   if (run.state === "idle") return;
   for (const item of $("stages").children) {
     item.className = stageClass(item.dataset.stage, run);
@@ -240,7 +254,34 @@ async function submit(event) {
   $("submit").disabled = false;
 }
 
+async function stopRun() {
+  showError("");
+  stopping = true;
+  $("stop").disabled = true;
+  $("stop").textContent = "Stopping…";
+  try {
+    const response = await fetch("/runs/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const body = await response.json();
+    stopping = false;
+    if (response.ok) {
+      render(body);
+      return;
+    }
+    showError(body.error);
+  } catch {
+    stopping = false;
+    showError(OFFLINE_MESSAGE);
+  }
+  $("stop").disabled = false;
+  $("stop").textContent = "Stop";
+}
+
 $("form").addEventListener("submit", submit);
+$("stop").addEventListener("click", stopRun);
 loadAgents();
 poll();
 setInterval(poll, POLL_MS);

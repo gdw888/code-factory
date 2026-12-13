@@ -13,6 +13,7 @@ class StubRunner:
         self.started = []
         self.models = None
         self.busy = False
+        self.stops = 0
         self.workspace = "/work/<my project>"
 
     def agents(self):
@@ -23,6 +24,9 @@ class StubRunner:
             raise Busy("A run is already in progress.")
         self.started.append(text)
         self.models = models
+
+    def stop(self):
+        self.stops += 1
 
     def state(self):
         return {"state": "idle", "active": False}
@@ -123,3 +127,28 @@ def test_page_shows_workspace(app):
     assert b"{{WORKSPACE" not in body
     assert b"/work/&lt;my project&gt;" in body  # full path, escaped
     assert b'class="ws-name">&lt;my project&gt;<' in body  # folder name
+
+
+def stop(port, **headers):
+    headers = {"Content-Type": "application/json", **headers}
+    return call(port, "POST", "/runs/stop", "{}", headers)[0]
+
+
+def test_stop(app):
+    runner, port = app
+    assert stop(port, Origin="http://127.0.0.1:%d" % port) == 200
+    assert runner.stops == 1
+
+
+@pytest.mark.parametrize(
+    "headers, expected",
+    [
+        ({"Origin": "https://evil.example"}, 403),
+        ({"Host": "evil.example"}, 403),
+        ({"Content-Type": "text/plain"}, 415),
+    ],
+)
+def test_cross_site_stops_are_refused(app, headers, expected):
+    runner, port = app
+    assert stop(port, **headers) == expected
+    assert runner.stops == 0

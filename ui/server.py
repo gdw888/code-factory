@@ -71,12 +71,16 @@ def make_server(runner, port):
             # which this server never grants.
             if not self._is_local_host() or not self._is_same_origin():
                 raise Rejected(403, "Forbidden")
-            if self.path != "/runs":
+            if self.path not in ("/runs", "/runs/stop"):
                 raise Rejected(404, "Not found")
             if self.headers.get_content_type() != "application/json":
                 raise Rejected(415, "Expected JSON")
-            runner.start(*self._read_run())
-            self._send_json(202, runner.state())
+            if self.path == "/runs/stop":
+                runner.stop()  # does nothing if no run is active
+                self._send_json(200, runner.state())
+            else:
+                runner.start(*self._read_run())
+                self._send_json(202, runner.state())
 
         def _is_local_host(self):
             port = self.server.server_address[1]
