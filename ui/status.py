@@ -1,9 +1,10 @@
 """Turn a run's status files into the stage and summary the UI shows.
 
 status.json is the structured record and is preferred. status.md is the fallback
-for runs that have no usable status.json, such as older ones. It is written
-by the orchestrator in prose-like Markdown, so matching is deliberately forgiving. A table row is appended only after a stage finishes,
-which means the stage in progress is the one *after* the last row.
+for runs that have no usable status.json, such as older ones. The orchestrator
+writes it in prose-like Markdown, so matching is deliberately forgiving. A table
+row is appended only after a stage finishes, which means the stage in progress
+is the one *after* the last row.
 """
 import json
 import re
