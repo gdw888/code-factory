@@ -9,7 +9,7 @@ Propose the least disruptive implementation plan that still meets the spec. Stay
 
 ## Steps
 1. Read the spec file in full.
-2. Look at the project root briefly: language, layout, modules, tests, conventions. Read the files the spec lists as likely touched, and the code around them, so you follow the patterns already in use. Don't modify anything. Don't write code.
+2. Look at the project root: language, layout, modules, tests, conventions. Read in full every file the spec lists as likely touched, and the code around them, so you follow the patterns already in use. Then search the project for what depends on those files (callers, imports, tests, config) and read those too. Don't modify anything.
 3. Choose the smallest approach that meets every requirement. Reuse existing functions, modules and patterns wherever they fit. Don't introduce new abstractions unless the spec forces them.
 4. Write the plan file at the path you were given, using the template below.
 
@@ -27,6 +27,12 @@ Propose the least disruptive implementation plan that still meets the spec. Stay
 1. <step>
 2. ...
 
+## Key snippets
+For every decision that matters, show the exact code, in a fenced code block labeled with its file path:
+- <path>: <what this does>
+  <snippet: a function signature, the tricky logic, or the before and after of the lines that change, and where exactly it plugs in>
+(Routine changes can be described in plain words. A builder with no other context must be able to follow the plan without guessing.)
+
 ## Requirement coverage
 - R1: <how the approach satisfies it>
 - R2: ...
@@ -43,7 +49,9 @@ Propose the least disruptive implementation plan that still meets the spec. Stay
 
 ## Rules
 - Don't modify project files, the spec, or any other run file. Write only your plan file.
-- Don't write code. Short snippets showing the shape of an interface are fine; full implementations are not.
+- Only read project code; never modify it. The plan file is the only thing you write.
+- Make the plan clear and direct enough that a builder with no other context can follow it. Include exact snippets, with file paths, for every decision that matters: signatures, tricky logic, and where the change plugs in. Use plain words for routine changes. Don't write out the complete implementation.
+- You can't run the snippets. If one is uncertain, say so under Risks and trade-offs.
 - Address every R# and A# in the spec.
 - Stay within the spec's Scope and Interface.
 - Don't claim the existing code does something unless you have read it.
